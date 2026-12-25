@@ -12,7 +12,7 @@ What the tool needs to know about Notion: terminology, and API facts from Notion
 - **Row:** a row **is** a page, whose parent is a data source. On top of normal page content, it has a value for each property of the schema.
 - **Property:** a column. Its value is typed in, or computed by Notion (formula, rollup) – the API returns the computed value; the formula itself is in the schema.
 - **View:** a saved way to display a data source (table, board…): visible columns, filters, sorts.
-- **Linked database:** a view of a data source that belongs to another database.
+- **Linked database:** a view of a data source that belongs to another database. The API returns it like a database, with its own ID. But the `parent` of its data source is the original database.
 - **Integration** (or connection): the API access of the tool. It only sees the pages shared with it, and their sub-pages.
 
 ```
@@ -26,13 +26,16 @@ Page “Projects”
 
 ### Database ID vs Data Source ID
 
-Two different IDs. The URL of a database contains the **database** ID; rows and queries use the **data source** ID. Each can be found from the other: a database lists its `data_sources`, a data source has its `database_id` as parent.
+Two different IDs. The URL of a database contains the **database** ID, also in links and mentions; rows and queries use the **data source** ID. Each can be found from the other: a database lists its `data_sources`, a data source has its `database_id` as parent.
 
 
 ### Trash and Archive
 
 - **Trash:** deleted pages, `in_trash: true`. Search can list them (`filter.in_trash`), but as unreliably as the rest (see Search) – Retrieve a page is the sure way. A page no longer shared with the integration isn't in the trash: it returns 404, like a page that never existed.
-- **Archive:** Query a data source skips archived pages by default (`is_archived`), and describes this as separate from the trash; elsewhere, `archived` is documented as an old alias of `in_trash`. **To verify.**
+- **Archive:** separate from the trash, `is_archived: true`. Only on Business and Enterprise plans, in beta (Dec 2026).
+    - Archiving a page also archives its sub-pages. Links to them still work.
+    - Query a data source skips archived pages by default (`archive_status: active`).
+    - Not tested, only read in Notion's docs.
 
 
 ## API
@@ -67,10 +70,11 @@ Official API only – no cookie/`token_v2` tools, no built-in export ZIP.
 
 - **Search:** lists pages and data sources with their timestamps, 100 per call; data sources come with their full schema. **Not guaranteed to be complete**: Notion says that it isn't made for listing everything, and that indexing isn't immediate. Only pages shared directly with the integration are guaranteed. Measured on a real workspace (Dec 2026): it returned a third of the items, without any warning.
 - **Query a data source:** all rows, 100 per call, with the requested properties.
-- **List data source templates:** ID, name and `is_default` of a database's templates, 100 per call. Templates are special pages under the data source. Verified: a query doesn't return them.
+- **List data source templates:** ID, name and `is_default` of a database's templates, 100 per call. Templates are special pages under the data source. Verified: a query doesn't return them, but Search does.
 - **Retrieve a page:** properties + metadata, no content. Property values are limited to 25 references (relation, people, rollup) → for more, Retrieve a page property returns the full list in pages (`start_cursor`/`has_more`).
 - **Retrieve a database:** title, description, icon, cover, URL, parent, `data_sources`.
-- **Views:** list views by `database_id` (returns only IDs), then retrieve each view for `name`, `type`, `filter`, `sorts` (same format as in a query), `configuration` (incl. `properties[]` with `property_id`, `visible`, `width`…). Capability: read content.
+- **Button property:** always an empty object, without its actions. Only its name is available, in the schema.
+- **Views:** list views by `database_id` (returns only IDs), in the order of the tabs, then retrieve each view for `name`, `type`, `filter`, `sorts` (same format as in a query), `configuration` (incl. `properties[]` with `property_id`, `visible`, `width`…). Capability: read content.
 - **List custom emojis:** name and image URL of each custom emoji of the workspace.
 
 
@@ -97,8 +101,13 @@ The source of page content: `GET /v1/pages/:page_id/markdown`. Content only – 
 
 - Returns `{ object, id, markdown, truncated, unknown_block_ids, warnings? }`.
 - `truncated` is true above ≈ 20,000 blocks per call; the missing parts are listed in `unknown_block_ids` (**max 100 IDs**), each fetchable by passing its ID as `page_id` to the same endpoint (returns the block's subtree).
-- Placeholder in the Markdown: `<unknown url="https://notion.com/<page>#<block-id>" alt="<block type>"/>` – the block ID is the URL fragment, `alt` the original block type. Unrecognized types render as a bare `<unknown>`.
-- `<unknown>` is also used for: blocks not shared with the integration (their ID returns 404 `object_not_found`; indistinguishable from truncation in `unknown_block_ids`) and **types the endpoint doesn't support: bookmark, embed, link preview, breadcrumb, template** → the block API is needed for those.
+- Placeholder in the Markdown: `<unknown url="https://app.notion.com/p/<page-id>#<block-id>" alt="<block type>" />` – both IDs without dashes, the block ID is the URL fragment, `alt` the original block type. Unrecognized types render as a bare `<unknown>`.
+- `<unknown>` is also used for: blocks not shared with the integration (their ID returns 404 `object_not_found`; indistinguishable from truncation in `unknown_block_ids`) and **types the endpoint doesn't support: link preview, breadcrumb, template** → the block API is needed for those.
+    - A link preview has the `alt` value `external_object_instance`. The block API calls it `link_preview`.
+    - Notion's docs also list bookmark and embed. But the endpoint returns them as tags (verified Dec 2026).
+- Content that isn't shared with the integration:
+    - Mention: without label, `<mention url="..." />`.
+    - Synced block: an empty `<synced-block-reference>` with a `notice` attribute that explains why.
 - `warnings`: optional list of `{code, message}`, documented mostly for writes (`PATCH`); on reads, just log them.
 - `include_transcript` (default `false`): meeting note transcripts are replaced by a placeholder.
 
@@ -107,7 +116,10 @@ The source of page content: `GET /v1/pages/:page_id/markdown`. Content only – 
 
 - Block color: `color="blue"` / `color="blue_bg"`; inline: `<span color="orange">…</span>`
 - `<callout icon="💡" color="yellow_bg">…</callout>`, `<toggle heading="h2">…`, `<columns><column ratio="50">…</column></columns>`
-- Headings: container form `<h1>`–`<h4>` described in the reference
+- Headings: `#`…`####`; colored ones as tags `<h1>`–`<h4>`
+- Toggles: `<toggle>` tags, also in a list; the first line is the summary
+- Children of list items: indented by the width of the marker, i.e. 2 spaces for `- ` and 3 for `1. `. A paragraph in a list item is in a `<p>` tag.
+- Inline code: `<code>…</code>`, not backticks. The code in it isn't escaped: it can contain what looks like a tag.
 - Child page: `<page url="https://...">Title</page>`
 - Database: `<database url="..." data-source-url="..." inline="false" …>Title</database>`
 - Mention: `<mention url="https://...">Label</mention>` or `<mention url="..." />`
@@ -118,6 +130,7 @@ The source of page content: `GET /v1/pages/:page_id/markdown`. Content only – 
 
 ## References
 
+- Archive: https://www.notion.com/help/archive-pages
 - Search: https://developers.notion.com/reference/post-search – limitations: https://developers.notion.com/reference/search-optimizations-and-limitations
 - Query a data source: https://developers.notion.com/reference/query-a-data-source
 - Database object: https://developers.notion.com/reference/database – data source object: https://developers.notion.com/reference/data-source

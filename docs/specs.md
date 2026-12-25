@@ -374,7 +374,7 @@ Notion has no single call that lists a whole workspace, and Search misses items 
 Details:
 
 - **Item without a clear parent:** a page inside a synced block can appear in several pages. Its place is the one given by its `parent`, resolved from block to page if needed (Retrieve a block).
-- **Linked database:** not readable through the API. It isn't an error (see Output Layout).
+- **Linked database:** the API returns it like a database, but its data source belongs to another database. Skip it: only the original is read (see Output Layout).
 - **Database = one item**, if it has a single data source.
     - Its key is the data source ID, its name is the title of the **database**, its parent is the database's parent.
     - Both IDs are stored, because links and `PAGE` can contain either one.
@@ -382,8 +382,9 @@ Details:
 - **Database templates** (Notion's feature to create a row from a model): pages that belong to a database, but aren't rows. A query doesn't return them.
     - They go in the same folder as the rows, with `template: true` in `_notion`.
     - They aren't in the TSV, because they aren't rows.
+    - Search returns them too, and they look like rows. Only the list of templates tells the difference.
 - **More than 25 references** in a property: Retrieve a page property.
-- **To verify:** archived rows – they seem to exist besides the trash (see `notion.md` – Trash and Archive). If so, treat them as deleted.
+- **Archived rows:** treated as deleted (see `notion.md` – Trash and Archive).
 
 
 ### Scope
@@ -626,7 +627,7 @@ Front matter, then body.
 ### Body
 
 - After the front matter: `# <Title>`, blank line, `---`, blank line, then the content. Title = exact Notion title (no icon, no suffix); DB rows use the title property value; empty → `Untitled`.
-    - **To verify:** whether the v2 output already includes the page title – if so, strip it.
+    - The API's Markdown doesn't contain the page title.
 - Heading levels kept as in Notion (Heading 1 → H1, no shifting); pages may contain several H1s.
 - Formatting: LF line endings, exactly one trailing newline. 2 blank lines before headings, except: page title, first after a `---`, or consecutive headings.
 
@@ -636,10 +637,10 @@ Front matter, then body.
 Goal: plain Markdown wherever it doesn't lose information (primary objective: LLM readability).
 
 - **Headings:** `#`…`####`.
-    - **To verify:** whether the endpoint returns `<h1>`–`<h4>` tags for plain headings – if so, convert them.
+    - The API already writes plain headings like this. Only colored ones are tags: `<h2 color="orange">`.
 - **Toggle headings** → regular headings (toggle state dropped).
 - **Toggle lists** → regular bullet list items: summary = item text, children = nested content (indented under the item). They're often mixed with bullet items in Pascal's notes, so the result must be a single coherent list.
-    - **To verify:** how the endpoint writes plain toggle lists and the children of list items – Notion's docs only describe toggle headings (`<toggle heading="h2">`).
+    - How the API writes them: see `notion.md` – Markdown Syntax.
 - **Colors** must never be lost. When a converted block carries a color, keep it as inline `<span color="…">…</span>` around its text (e.g. `## <span color="red">Title</span>`, `- <span color="blue_bg">Item</span>`). Inline colors already in `<span>` stay as-is.
 - **Everything else** (callouts, columns, tables, equations, synced blocks…) stays as Notion-flavored Markdown.
 - **Approach:** line-based transformer – tracks code fences, indentation and open tags, converts only the constructs above and copies every other line unchanged. No full parse + re-serialization: no parser exists for Notion-flavored Markdown, and re-serializing would reformat everything.
@@ -647,14 +648,18 @@ Goal: plain Markdown wherever it doesn't lose information (primary objective: LL
 - **Meeting notes:** exported as returned, without transcripts (Pascal doesn't use them); `include_transcript` stays `false`, the placeholder is kept as-is.
 - **Unknown blocks / truncation** (see `notion.md` – Markdown Endpoint) – resolve every `<unknown …/>` placeholder found in the Markdown, which is the source of truth (`unknown_block_ids` is capped at 100):
     1. By `alt` (block type):
-        - `bookmark`, `link_preview` → Retrieve a block (`GET /v1/blocks/{id}`) → plain Markdown link on its own line: `[caption or URL](<URL>)`.
+        - `bookmark`, `external_object_instance` (link preview) → Retrieve a block (`GET /v1/blocks/{id}`) → plain Markdown link on its own line: `[caption or URL](<URL>)`.
         - `embed` → Retrieve a block → `<embed source="URL">caption</embed>` (Notion-flavored Markdown).
         - `breadcrumb` → removed (no content).
         - `link_to_page` → Retrieve a block → `<mention url="…" />` to the page.
         - Anything else (truncated content) → markdown endpoint with the block ID → splice the returned Markdown in place of the placeholder, keeping the placeholder's indentation for nested content.
     2. Repeat on spliced content (it can contain placeholders itself), with a visited set and a max depth.
     3. 404 `object_not_found` (block not shared with the integration), bare `<unknown>`, `template`, or any other failure → keep the placeholder unchanged (self-explanatory for an LLM) and log a warning once per type.
-    - **To verify:** URL format of placeholders (host, dashes in the ID); whether the spliced Markdown includes the block itself or only its children; indentation of nested results; whether non-shared child **pages** appear as `<unknown>` or `<page>`; `alt` values actually returned.
+    - **To verify:**
+        - whether the spliced Markdown includes the block itself or only its children
+        - indentation of nested results
+        - whether non-shared child **pages** appear as `<unknown>` or `<page>`
+        - `alt` values other than `breadcrumb` and `external_object_instance`
 
 
 ## Files
@@ -672,7 +677,8 @@ Kept deliberately simple: Pascal almost never uploads files to Notion (files liv
     - Hosts seen in a real workspace: `prod-files-secure.s3.us-west-2.amazonaws.com`, `s3-us-west-2.amazonaws.com`.
 - Download while reading, right after the item's content. Signed URLs expire after ≈ 1 h, and reading everything can last longer.
 - **Identity** = the stable part of the Notion file URL (the file UUID in the path), never the signed query string. Same identity → don't re-download.
-    - **To verify:** that identity is stable across exports and changes when the file is replaced.
+    - It's the same in every run, and wherever the same upload is used.
+    - It changes when the file is replaced, even by a file with the same name.
 - Delete files no longer referenced by any exported item. Files have no page of their own in Notion, so there's nothing to confirm: the pages that used them are already up to date. Not when something couldn't be read, or with `PAGE`.
 - Skip (with warning) files > `settings.files.max_size_mb` – checked with `Content-Length` before downloading (GitHub rejects files > 100 MiB, which would block every following push).
 
@@ -725,13 +731,13 @@ Property mapping (YAML; empty values → `null` / `[]`, keep keys present for st
 Filename: `<DB Name>.tsv`
 
 - **Columns:**
-    1. `_icon` – only if the first view shows page icons; **to verify** whether the API exposes that setting – fallback: only if at least one row has an icon.
+    1. `_icon` – only if at least one row has an icon. The API doesn't say whether a view shows the icons.
     2. All properties, in the first view's column order (`configuration.properties`), hidden ones included (after the visible ones); fallback: title first, then the order returned by the API.
     3. `_file` (relative path to the row's `.md`).
     4. Notion metadata: `_id`, `_created`, `_updated`.
     - Tool columns start with `_`, like `_notion` in front matter, so they can't clash with property names.
 - **Rows:** all rows (view filters are **not** applied), from Query a data source with the first view's `sorts` (Notion does the sorting – no reimplementation of its sort rules) and `filter_properties` = all properties (100 rows per call). First view without sorts → by the title column, then `created_time`, then ID. More than 25 references → Retrieve a page property (see `notion.md` – Endpoints).
-    - **To verify:** whether the list views endpoint returns views in tab order (= first view identifiable).
+    - The API returns the views in the order of the tabs. So the first view is the first tab.
 - Values: same mapping as YAML, flattened to text – dates ISO, date range `<start>, <end>`, booleans `true`/`false`, empty = empty cell.
 - Lists (every list-type property, even with a single item): compact JSON array, e.g. `["Roof", "Urgent"]` (`json.dumps(..., ensure_ascii=False)`). Unambiguous and self-explanatory; JSON already escapes quotes, tabs and newlines, so list cells skip the TSV escaping below.
 - Escaping: `\` → `\\`, tab → `\t`, newline → `\n`, CR removed. No quoting.
@@ -902,6 +908,7 @@ See `testing.md`.
 - A change in Notion **during** a run can be missed. The next run gets it.
 - After a `PAGE` run that renames or moves a page, links to it from outside the scope are wrong until the next run of everything.
 - Toggle state (open/closed, toggle headings) is not preserved.
+- The alignment of images is not preserved: the API doesn't return it.
 
 
 ## Rejected Alternatives
