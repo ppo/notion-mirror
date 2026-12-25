@@ -4,17 +4,25 @@
 # - icon      An emoji, a file from `files/`, or a URL.
 # - cover     A file from `files/`, or a URL.
 # - content   A file from `content/`, in Notion-flavored Markdown.
-# - files     Files from `files/`, added after the content.
-# - blocks    Blocks in the format of the API, for those that Markdown can't create. Added last.
+# - blocks    Blocks in the format of the API, for those that Markdown can't create. They come
+#             after the content.
 # - children  Pages, databases (`database`) and linked views (`view_of`).
 #
 # In `content/`, never indent what's inside a tag: Notion doesn't accept it.
+#
+# A line with only a file name in double brackets inserts it at that place:
+#
+# - [[image.png]]      A file from `files/`.
+# - [[database.yaml]]  A database from `databases/`.
 #
 # Links in `content/` refer to a page, a database or a row by title. It must be created earlier.
 #
 # - {{Title}}       Its URL.
 # - {{Title#Text}}  The URL of its block with this text.
 # - {{Title#2}}     The URL of its 2nd block, for a block without text.
+
+- title: Manual
+  content: manual.md
 
 - title: Not Shared
   content: not-shared.md
@@ -55,10 +63,6 @@
 
     - title: Blocks
       content: blocks.md
-      files:
-        - image.png
-        - other/image.png
-        - document.pdf
       blocks:
         - breadcrumb: {}
 

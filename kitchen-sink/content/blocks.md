@@ -64,3 +64,7 @@ Reference to a block of a page that isn't shared:
 ![External image](https://placehold.co/600x400.png)
 
 Two uploaded images with the same name, and a PDF:
+
+[[image.png]]
+[[other/image.png]]
+[[document.pdf]]

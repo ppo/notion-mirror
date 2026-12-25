@@ -44,16 +44,8 @@ Run the tool, make these changes in Notion, run it again, and review the Git dif
 4. Move a page with sub-pages; move a page into a column.
 5. Delete a page and a row; archive a row (if Notion offers it); restore one of them.
 6. Change the first view's sort, a select option's name, a database's title.
-7. Run again without any change → no commit.
-
-
-### To Verify First
-
-Can change the design → before writing the code that depends on it. All other “To verify” items are in `specs.md`.
-
-1. Which ID do database mentions and pasted links contain?
-2. Markdown of toggle lists and of the children of list items.
-3. Archived rows: do they exist, and what do Query and Retrieve a page return?
+7. Replace and delete images: follow “After You Ran the Tool” in the page “Manual”.
+8. Run again without any change → no commit.
 
 
 ## Development Runs

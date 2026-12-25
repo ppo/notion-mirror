@@ -12,11 +12,12 @@ A page tree in Notion with one example of everything the tool must handle. How t
 1. Create an empty page in Notion, for example “Notion Mirror”. It’s the root page.
 2. Create the “Dev tool repo” connection (see Connections).
 3. Copy `.env.example` to `.env`, and fill in both variables.
-4. Run `uv run --env-file .env kitchen-sink/create.py`. It creates two pages in the root page: “Shared” and “Not Shared”.
+4. Run `uv run --env-file .env kitchen-sink/create.py`. It creates three pages in the root page: “Manual”, “Not Shared” and “Shared”.
 5. Create the “Dev data repo” connection.
 6. Copy `.env.data.example` to `.sandbox/.env`, and fill in the token of this connection.
+7. Follow “Before You Run the Tool” in the page “Manual”. You can already do it while the script creates the others.
 
-To start again, repeat only step 4. The script asks for a confirmation, then replaces the content of both pages. They stay the same pages, so their access doesn’t change.
+To start again, for example after a change in `kitchen-sink/`, repeat only steps 4 and 7. The script asks for a confirmation, then replaces the content of the three pages. They stay the same pages, so their access doesn’t change. Don’t delete them by hand: the script would create new ones, without this access.
 
 
 ### Connections
@@ -24,7 +25,7 @@ To start again, repeat only step 4. The script asks for a confirmation, then rep
 | Connection           | Variable           | Stored in                     | Used by    | Content capabilities | Content access          |
 | -------------------- | ------------------ | ----------------------------- | ---------- | -------------------- | ----------------------- |
 | Production data repo | `NOTION_TOKEN`     | see `specs.md` – Init Command | the tool   | read                 | all the pages to mirror |
-| Dev data repo        | `NOTION_TOKEN`     | `.sandbox/.env`               | the tool   | read                 | “Shared”                |
+| Dev data repo        | `NOTION_TOKEN`     | `.sandbox/.env`               | the tool   | read                 | “Shared” and “Manual”   |
 | Dev tool repo        | `DEV_NOTION_TOKEN` | `.env` of the tool repo       | the script | read, update, insert | root page               |
 
 - User capability: **Read user information without email**. The tool shows the names of users, never their email.
@@ -49,21 +50,21 @@ If the production connection has access to the root page, exclude this page: add
 - **Lists:** bullets, numbered, to-dos, toggles, all mixed and nested; colored list items; toggle headings with content.
 - **Blocks:** callout, columns, quote, divider, synced block (original + reference), bookmark, embed, link preview, breadcrumb, table of contents.
 - **Links:** sub-page, mention of a page, of a row and of a database, pasted link to each of them, link to a block, link to a page not shared with the integration, external link.
-- **Files:** uploaded image, PDF, the same file name twice, external image.
+- **Files:** uploaded image, PDF, the same file name twice, image used by a single page, external image.
 - **Databases:** inline and full page, several views with sorts and filters, one property of each type, relation to another database (one with > 25 references), rollup, formula, row with content, row with a sub-page, row with an icon, template, linked view of another database.
 - **Access:** a block or sub-page not shared with the integration.
 
 
-### Not in the Script
+### Manual Page
 
-The API can’t create these items. To test them, add them by hand. They’re lost when the script runs again.
+The page “Manual” contains all that must be done by hand, with the instructions:
 
-- Link preview
-- Database template
-- Button property
-- Verification property
+- **Before a run of the tool:** add what the API can’t create, i.e. a link preview, a database template and a Button property.
+- **After a run:** replace and delete images, to test what happens to the old files.
 
-The API ignores the last two without an error. So the script checks that Notion created every property.
+Notion only offers link previews for some apps, like GitHub or Jira. Any other URL gives a bookmark or an embed, which the script creates in “Blocks”.
+
+The API ignores a Button property without an error. So the script checks that Notion created every property.
 
 
 ## Files

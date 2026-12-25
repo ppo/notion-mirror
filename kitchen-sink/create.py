@@ -11,6 +11,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,9 @@ ROOT_NAME = "DEV_KITCHEN_SINK_ROOT"
 
 # {{Title}} or {{Title#block}}: see pages.yaml.
 REFERENCE = re.compile(r"\{\{([^{}#]+)(?:#([^{}]+))?\}\}")
+
+# A line with only [[image.png]] or [[database.yaml]]: see pages.yaml.
+INSERTION = re.compile(r"^\[\[(.+)\]\]$", re.MULTILINE)
 
 log = logging.getLogger("kitchen-sink")
 
@@ -77,39 +81,58 @@ class KitchenSink:
         for key in ("icon", "cover"):
             if key in entry:
                 body[key] = self._image(entry[key])
-        if "content" in entry:
-            body["markdown"] = self._content(entry["content"])
+        text, *rest = self._content(entry)
+        if text:
+            body["markdown"] = text
         page = self._client.send("POST", "pages", body)
-        self._fill_page(entry, page)
+        self._fill_page(entry, page, rest)
         return page["url"]
 
     def replace_page(self, entry: dict, page_id: str) -> str:
         """Replace everything in an existing page, but not its sharing. Return its URL."""
-        text = self._content(entry["content"])
+        text, *rest = self._content(entry)
         body = {
             "type": "replace_content",
             "replace_content": {"new_str": text, "allow_deleting_content": True},
         }
         self._client.send("PATCH", f"pages/{page_id}/markdown", body)
         page = self._client.send("GET", f"pages/{page_id}")
-        self._fill_page(entry, page)
+        self._fill_page(entry, page, rest)
         return page["url"]
 
-    def _fill_page(self, entry: dict, page: dict) -> None:
-        """Remember a page, and add its files, blocks and children."""
+    def _fill_page(self, entry: dict, page: dict, rest: list[str]) -> None:
+        """Remember a page, and add the rest of its content, its blocks and its children."""
         log.info("Page: %s", entry["title"] or "(empty title)")
         self._items[entry["title"]] = Item(page["id"], page["url"])
-        blocks = [self._file_block(name) for name in entry.get("files", [])]
-        blocks += entry.get("blocks", [])
-        if blocks:
+        for name, text in batched(rest, 2):
+            self._attempt(name, lambda n=name: self._insert(n, page["id"]))
+            if text:
+                self._attempt(
+                    f"Content after {name}", lambda t=text: self._append_text(t, page["id"])
+                )
+        if blocks := entry.get("blocks"):
             self._attempt(
-                f"Blocks of {entry['title']}",
-                lambda: self._client.send(
-                    "PATCH", f"blocks/{page['id']}/children", {"children": blocks}
-                ),
+                f"Blocks of {entry['title']}", lambda: self._append_blocks(blocks, page["id"])
             )
         for child in entry.get("children", []):
             self._create_child(child, page["id"])
+
+    def _insert(self, name: str, page_id: str) -> None:
+        """Add a file or a database at the end of a page."""
+        if name.endswith(".yaml"):
+            self._create_database({"database": name}, {"type": "page_id", "page_id": page_id})
+        else:
+            self._append_blocks([self._file_block(name)], page_id)
+
+    def _append_text(self, text: str, page_id: str) -> None:
+        """Add Markdown at the end of a page."""
+        content = {"content": text, "position": {"type": "end"}}
+        body = {"type": "insert_content", "insert_content": content}
+        self._client.send("PATCH", f"pages/{page_id}/markdown", body)
+
+    def _append_blocks(self, blocks: list[dict], page_id: str) -> None:
+        """Add blocks at the end of a page."""
+        self._client.send("PATCH", f"blocks/{page_id}/children", {"children": blocks})
 
     def _create_child(self, entry: dict, page_id: str) -> None:
         """Create a page, a database or a linked view in a page."""
@@ -236,9 +259,15 @@ class KitchenSink:
             self._uploads[name] = self._client.upload(FOLDER / "files" / name)
         return self._uploads[name]
 
-    def _content(self, name: str) -> str:
-        """Return the Markdown of a file from `content/`, with its references replaced."""
-        return self._resolve((FOLDER / "content" / name).read_text("utf-8"))
+    def _content(self, entry: dict) -> list[str]:
+        """Return the content of a page: a text, then the name of each insertion and its next text.
+
+        The API creates a database at the end of a page. So the script adds one part at a time.
+        """
+        if "content" not in entry:
+            return [""]
+        text = (FOLDER / "content" / entry["content"]).read_text("utf-8")
+        return [part.strip("\n") for part in INSERTION.split(self._resolve(text))]
 
     def _resolve(self, text: str) -> str:
         """Replace the references by the URLs of the items or their blocks."""
@@ -305,9 +334,9 @@ def _block_text(block: dict) -> str:
 
 def _confirm(titles: list[str]) -> bool:
     """Ask if the content of existing pages can be replaced."""
-    names = " and ".join(f"“{title}”" for title in titles)
-    answer = input(f"{names} will be emptied and filled again. Continue? [y/N] ")
-    return answer.strip().lower() == "y"
+    names = ", ".join(f"“{title}”" for title in titles)
+    print(f"Already in Notion: {names}. All their content will be deleted and created again.")
+    return input("Are you sure? [y/N] ").strip().lower() == "y"
 
 
 def main() -> int:

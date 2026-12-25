@@ -1,0 +1,8 @@
+title: Manual Database
+inline: true
+
+properties:
+  Name: title
+
+rows:
+  - { Name: Row }
