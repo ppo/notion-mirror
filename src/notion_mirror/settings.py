@@ -1,0 +1,71 @@
+"""Settings and secrets of the data repo."""
+
+import os
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+SETTINGS_FILE = Path("settings.yaml")
+ENV_FILE = Path(".env")
+TOKEN_NAME = "NOTION_TOKEN"
+
+# In these lists, an empty key means an empty list.
+LIST_KEYS = {"exclude", "naming.replacements"}
+
+
+class SettingsError(Exception):
+    """A setting or the token is missing or invalid."""
+
+
+def load_settings() -> dict[str, Any]:
+    """Return the default settings, overridden by the data repo's `settings.yaml`."""
+    default_text = files("notion_mirror").joinpath("default-settings.yaml").read_text("utf-8")
+    settings = _merge(yaml.safe_load(default_text), {})
+    if SETTINGS_FILE.exists():
+        try:
+            overrides = yaml.safe_load(SETTINGS_FILE.read_text("utf-8")) or {}
+        except yaml.YAMLError as error:
+            raise SettingsError(f"{SETTINGS_FILE} isn't valid YAML: {error}") from error
+        settings = _merge(settings, overrides)
+    return settings
+
+
+def _merge(defaults: Any, overrides: Any, prefix: str = "") -> dict[str, Any]:
+    """Return the defaults with the overrides applied. An unknown key is an error."""
+    if not isinstance(overrides, dict):
+        raise SettingsError(f"{SETTINGS_FILE}: `{prefix.rstrip('.')}` must contain keys")
+    if unknown := [prefix + str(key) for key in overrides if key not in defaults]:
+        raise SettingsError(f"{SETTINGS_FILE}: unknown key `{unknown[0]}`")
+    merged = {}
+    for key, default in defaults.items():
+        path = f"{prefix}{key}"
+        value = overrides.get(key, default)
+        if isinstance(default, dict):
+            merged[key] = _merge(default, overrides.get(key) or {}, f"{path}.")
+        elif path in LIST_KEYS and value is None:
+            merged[key] = []
+        else:
+            merged[key] = value
+    return merged
+
+
+def load_token() -> str:
+    """Return the Notion token from the environment, otherwise from `.env`."""
+    token = os.environ.get(TOKEN_NAME) or _read_env_file().get(TOKEN_NAME)
+    if not token:
+        raise SettingsError(f"No Notion token: set `{TOKEN_NAME}` in `{ENV_FILE}`")
+    return token
+
+
+def _read_env_file() -> dict[str, str]:
+    """Return the variables in `.env`, by name."""
+    if not ENV_FILE.exists():
+        return {}
+    values = {}
+    for line in ENV_FILE.read_text("utf-8").splitlines():
+        name, separator, value = line.strip().removeprefix("export ").partition("=")
+        if separator and not name.startswith("#"):
+            values[name.strip()] = value.strip().strip("\"'")
+    return values

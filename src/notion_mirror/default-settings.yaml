@@ -1,0 +1,57 @@
+# Default settings: every valid key with its default value.
+# To change some, set only those keys in `settings.yaml` in the data repo.
+# See `docs/specs.md` for how each setting is used.
+
+api:
+  # Notion allows ≈ 3/s on non-business plans.
+  requests_per_second: 2.9
+
+deletion:
+  # Above this, a run deletes nothing (unless `--force-delete`).
+  max_items: 10
+
+# IDs of pages and databases to skip, including their sub-items.
+# The ID is the 32-character code in the Notion URL.
+exclude:
+  # - 12a3b4d5efa678bcd90ef1ab234c567d
+
+files:
+  # Larger files are skipped (GitHub rejects > 100 MiB).
+  max_size_mb: 97
+
+naming:
+  # Longer filenames are truncated.
+  max_length: 100
+
+  # Name used when nothing is left of the title.
+  empty: "Untitled"
+
+  # Custom replacement rules, applied in order.
+  # Format: `['<regex>', '<replacement>']`.
+  # Always use single quotes for regex – in double quotes, YAML interprets the backslashes.
+  # Your own list replaces this one. To keep these rules too, add the item `defaults`, before or
+  # after yours:
+  #   ```
+  #   replacements:
+  #     - defaults
+  #     - ['#\w+', '']
+  #   ```
+  replacements:
+    - ['<([^>]+)>',              '“\1”']    # Tags to quotes.
+    - ['[–—]',                   '-']       # Harmonize dashes.
+    - ['(^|[\s(\[{])''(.+?)''',  '\1‘\2’']  # Pair single quotes.
+    - ['[''`]',                  '’']       # Remaining single quotes.
+
+  # Characters that would break links or paths.
+  # This list is fixed, only the replacements can be changed.
+  # Replacements can't contain any of these reserved characters.
+  reserved:
+    '/': '-'    # Path separator.
+    '\': '-'    # Windows path separator; escape character.
+    '|': '-'    # Unix pipe; Windows; Markdown table.
+    '?': ''     # Shell wildcard; Windows; URL query string.
+    '*': ''     # Shell wildcard; Windows.
+    ':': ' - '  # Finder; Windows; URL scheme.
+    '#': ''     # URL fragment.
+    '<': '-'    # Windows; CommonMark link.
+    '>': '-'    # Windows; CommonMark link.
