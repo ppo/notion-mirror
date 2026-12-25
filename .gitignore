@@ -4,6 +4,13 @@
 # Secrets
 .env
 
+# Python
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+dist/
+
 # Exported content, if the tool runs here by mistake
 .raw/
 /files/
