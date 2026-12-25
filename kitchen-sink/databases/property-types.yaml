@@ -1,0 +1,84 @@
+# - properties  A type, or its configuration in the format of the API.
+# - views       In the order of the tabs, in the format of the API.
+# - rows        Simple values. `_page` holds what isn't a property, with the same keys as in
+#               `pages.yaml`. `_repeat` creates numbered copies.
+
+title: Property Types
+icon: 🙂
+description: One property of each type that the API can create.
+
+properties:
+  Name: title
+  Text: rich_text
+  Number: { number: { format: euro } }
+  Select:
+    select:
+      options:
+        - { name: Option 1, color: blue }
+        - { name: Option 2, color: red }
+  Multi-Select:
+    multi_select:
+      options:
+        - { name: Option 1, color: gray }
+        - { name: Option 2, color: green }
+  Status: status
+  Date: date
+  Checkbox: checkbox
+  URL: url
+  Email: email
+  Phone: phone_number
+  People: people
+  Files: files
+  Place: place
+  Unique ID: { unique_id: { prefix: ROW } }
+  Formula: { formula: { expression: 'prop("Number") * 2' } }
+  Created Time: created_time
+  Created By: created_by
+  Last Edited Time: last_edited_time
+  Last Edited By: last_edited_by
+
+views:
+  - name: Table With Filter and Sort
+    type: table
+    filter: { property: Checkbox, checkbox: { equals: true } }
+    sorts: [{ property: Number, direction: descending }]
+  - name: Board
+    type: board
+    configuration:
+      type: board
+      # The script replaces the name of the property by its ID.
+      group_by: { type: select, property_id: Select, sort: { type: manual } }
+
+rows:
+  - Name: All Values
+    Text: "First line\nSecond line with a tab:\t, a backslash: \\ and \"quotes\""
+    Number: 12.5
+    Select: Option 1
+    Multi-Select: [Option 1, Option 2]
+    Status: In progress
+    Date: { start: "2026-05-01T14:30:00+02:00" }
+    Checkbox: true
+    URL: https://example.com/
+    Email: name@example.com
+    Phone: "+32 2 555 01 23"
+    Files: [image.png, https://placehold.co/600x400.png]
+    Place: { lat: 50.8466, lon: 4.3528, name: Name of a place }
+    _page:
+      icon: 🙂
+      content: all-values.md
+      children:
+        - title: Sub-Page of a Row
+  - Name: Other Values
+    Number: 0
+    Select: Option 2
+    Multi-Select: [Option 1]
+    Status: Done
+    Date: { start: 2026-05-01, end: 2026-05-15 }
+    Files: [document.pdf]
+    _page:
+      icon: image.png
+      content: other-values.md
+  - Name: No Values
+  - Name: Reference Target
+    Number: 1
+    _repeat: 26

@@ -1,0 +1,22 @@
+title: Relations
+inline: true
+
+properties:
+  Name: title
+  Relation:
+    relation:
+      data_source_id: Property Types  # The script replaces the title by the ID.
+      type: dual_property
+      dual_property: { synced_property_name: Relation }
+  Rollup:
+    rollup:
+      relation_property_name: Relation
+      rollup_property_name: Number
+      function: sum
+
+rows:
+  # The API gives only the first 25 references of a property.
+  # `*` means all rows that start like this.
+  - { Name: 26 References, Relation: [Reference Target *] }
+  - { Name: 1 Reference, Relation: [All Values] }
+  - { Name: No Reference }

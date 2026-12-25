@@ -1,0 +1,66 @@
+# Pages of the Kitchen Sink, in the order of their creation.
+#
+# - title     An empty text gives an untitled page.
+# - icon      An emoji, a file from `files/`, or a URL.
+# - cover     A file from `files/`, or a URL.
+# - content   A file from `content/`, in Notion-flavored Markdown.
+# - files     Files from `files/`, added after the content.
+# - blocks    Blocks in the format of the API, for those that Markdown can't create. Added last.
+# - children  Pages, databases (`database`) and linked views (`view_of`).
+#
+# In `content/`, never indent what's inside a tag: Notion doesn't accept it.
+#
+# Links in `content/` refer to a page, a database or a row by title. It must be created earlier.
+#
+# - {{Title}}       Its URL.
+# - {{Title#Text}}  The URL of its block with this text.
+# - {{Title#2}}     The URL of its 2nd block, for a block without text.
+
+- title: Not Shared
+  content: not-shared.md
+
+- title: Shared
+  content: shared.md
+  children:
+    - title: Titles
+      children:
+        - title: Same Title
+        - title: Same Title
+        - title: same title
+        - title: File Extension.md
+        - title: "Reserved Characters / : ? # <Tag>"
+        - title: “Curly” and "Straight" Quotes – Dash - Emojis 🙂 👨‍👩‍👧
+        - title: >-
+            Title of more than one hundred characters, which is the maximum length of a file name
+            in the default settings
+        - title: ""
+
+    - title: Databases
+      children:
+        - database: property-types.yaml
+        - database: relations.yaml
+        - view_of: Property Types
+          name: Linked View
+          type: table
+
+    - title: Text
+      icon: 🙂
+      cover: https://placehold.co/1500x600.png
+      content: text.md
+
+    - title: Lists
+      icon: image.png
+      cover: other/image.png
+      content: lists.md
+
+    - title: Blocks
+      content: blocks.md
+      files:
+        - image.png
+        - other/image.png
+        - document.pdf
+      blocks:
+        - breadcrumb: {}
+
+    - title: Nested Pages
+      content: nested-pages.md
