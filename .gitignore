@@ -1,0 +1,18 @@
+# Private
+.GI/
+
+# Secrets
+.env
+
+# Exported content, if the tool runs here by mistake
+.raw/
+/files/
+/pages/
+/.state.json
+/emojis.tsv
+
+# Development data repo (see docs/specs.md – Testing)
+.sandbox/
+
+# Keep example files
+!*.example

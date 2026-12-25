@@ -1,0 +1,968 @@
+# Notion Mirror – Specifications
+
+Specs from a design discussion with Pascal. Everything here is validated unless marked **To verify**, **To be defined** or **To decide**.
+
+- How to work on this project (rules for Claude Code): `CLAUDE.md`
+- Notion's concepts, terminology and API facts: `notion.md`
+- How to test: `testing.md`
+
+
+## Table of Contents
+
+- [Goal](#goal)
+- [Repositories](#repositories)
+- [Execution](#execution)
+    - [Several Machines](#several-machines)
+    - [Forwarding](#forwarding)
+    - [Runner Adapters](#runner-adapters)
+- [Project Structure](#project-structure)
+    - [Tool](#tool)
+    - [Data](#data)
+- [Setup](#setup)
+    - [Init Command](#init-command)
+    - [Schedule](#schedule)
+    - [Tool Installation](#tool-installation)
+- [CLI](#cli)
+    - [Status Command](#status-command)
+- [Reading Notion](#reading-notion)
+    - [Walk](#walk)
+    - [Scope](#scope)
+    - [Cost](#cost)
+- [Updating the Mirror](#updating-the-mirror)
+    - [Deletions](#deletions)
+- [Run Lifecycle](#run-lifecycle)
+    - [Unfinished Runs](#unfinished-runs)
+- [Git Integration](#git-integration)
+- [Raw Content](#raw-content)
+- [Output Layout](#output-layout)
+- [Naming](#naming)
+    - [Sanitizing](#sanitizing)
+    - [Collisions](#collisions)
+- [Links](#links)
+- [Page Markdown](#page-markdown)
+    - [Front Matter](#front-matter)
+    - [Body](#body)
+    - [Conversions](#conversions)
+- [Files](#files)
+- [Custom Emojis](#custom-emojis)
+- [Databases](#databases)
+    - [Rows](#rows)
+    - [TSV](#tsv)
+    - [YAML](#yaml)
+    - [Views](#views)
+- [State File](#state-file)
+- [Format Versions](#format-versions)
+- [Settings](#settings)
+- [HTTP Client](#http-client)
+- [GitHub Actions](#github-actions)
+    - [Composite Action](#composite-action)
+    - [Workflow](#workflow)
+- [Testing](#testing)
+- [Known Limitations](#known-limitations)
+- [Rejected Alternatives](#rejected-alternatives)
+- [Open Points](#open-points)
+    - [Updates During the Day](#updates-during-the-day)
+    - [Open Source – To Decide](#open-source--to-decide)
+    - [Files for Heavy Uploaders](#files-for-heavy-uploaders)
+    - [Other Points](#other-points)
+
+
+## Goal
+
+Export Notion content to a Git repo:
+
+1. **Primary:** make Pascal's notes usable by Claude (Claude Code, Claude Projects…) without manual Notion exports/imports. → Output must be clean, self-explanatory Markdown that an LLM reads well: plain structures over exotic syntax, no noise, nothing meaningful lost (e.g. colors).
+2. **Secondary:** backup and version history → diff-friendly, stable output.
+
+Requirements:
+
+- **Exact:** the mirror shows the state of Notion at the time of the run. When exactness and speed conflict, exactness wins.
+- Periodic and repeatable: one run per night, plus on-demand runs – on GitHub or on one machine (Mac, VPS).
+- Export everything shared with the integration, or only given page(s) with all their sub-pages.
+- File and folder names without Notion IDs (except in `files/`, see Files); clean relative links; no signed URLs.
+
+
+## Repositories
+
+Code and data are separate repos – the tool can be open sourced, the notes stay private.
+
+| Content                    | Repo                | Visibility | Local path            |
+| -------------------------- | ------------------- | ---------- | --------------------- |
+| **Tool:** source code      | `ppo/notion-mirror` | public     | `~/dev/notion-mirror` |
+| **Data:** exported content | `ppo/notion`        | private    | `~/doc/Notion`        |
+
+
+## Execution
+
+Each data repo has **one place** where the tool runs: its **runner**.
+
+- `github`: GitHub Actions. This is the default.
+- `local`: a machine (Mac, VPS).
+- Later: GitLab and other CI services.
+
+A Git remote is only storage. It says nothing about the runner.
+
+**How the tool knows the runner:** by the runner's own file in the data repo. No setting repeats it.
+
+- `.github/workflows/notion-mirror.yaml` exists: `github`.
+- No such file: `local`.
+
+**Test or production:** the tool doesn't need to know. A test is just another data repo (see `testing.md`).
+
+
+### Several Machines
+
+The same data repo can be cloned on several machines. With the `local` runner, any of them can run `update`, but not at the same time:
+
+- Each run starts with a pull and ends with a push. So one run after the other works.
+- If two runs overlap, the second push conflicts. The tool stops with Git's error (see Git Integration).
+
+
+### Forwarding
+
+With the `github` runner, `update` and `wipe` typed on a machine start the GitHub workflow with the same options.
+
+- The tool says so, and prints the link to the workflow's runs.
+- GitHub only sees what's pushed. The tool warns about local changes or commits that aren't pushed.
+- Exit codes:
+    - `0`: workflow started.
+    - `1`: `gh` is missing or not logged in. The tool prints the link to start the workflow by hand.
+- Inside Actions (`GITHUB_ACTIONS=true`), nothing is forwarded.
+- `init`, `status` and `cron` always run on the machine.
+
+
+### Runner Adapters
+
+One module per runner in `runners/`, with the same functions. The rest of the code doesn't know which runner it uses.
+
+- Files that `init` creates.
+- Start a run.
+- Current, last and next runs (for `status` and `cron`).
+
+
+## Project Structure
+
+### Tool
+
+```
+~/dev/notion-mirror/
+├── .editorconfig
+├── .github/workflows/ci.yaml   # lint + tests
+├── .gitignore
+├── .python-version
+├── .sandbox/                   # development data repo (git-ignored, see testing.md)
+├── action.yaml                 # GitHub Action used by data repos
+├── CLAUDE.md
+├── pyproject.toml
+├── uv.lock
+├── README.md
+├── docs/
+├── kitchen-sink/               # test content for Notion, and its script (see kitchen-sink.md)
+├── src/notion_mirror/
+│   ├── cli.py                  # entry point
+│   ├── export.py               # orchestration
+│   ├── settings.py             # settings, token
+│   ├── notion/                 # reading Notion
+│   │   ├── client.py           # API client
+│   │   ├── ids.py              # IDs in URLs
+│   │   ├── tree.py             # enumeration, scope
+│   │   └── fetch.py            # page fetching, unknown-block resolution
+│   ├── render/                 # writing the output
+│   │   ├── naming.py           # file names
+│   │   ├── markdown.py         # pages
+│   │   ├── properties.py       # property values
+│   │   └── databases.py        # TSV, YAML
+│   ├── repo/                   # managing the data repo
+│   │   ├── init.py             # creation
+│   │   ├── git.py              # pull, commit, push
+│   │   ├── state.py            # state, checkpoints
+│   │   ├── migrations.py       # state migrations
+│   │   ├── cache.py            # raw cache
+│   │   └── files.py            # Notion-hosted files
+│   ├── runners/                # where the tool runs (see Runner Adapters)
+│   │   ├── github.py
+│   │   └── local.py
+│   ├── default-settings.yaml   # package data
+│   └── templates/              # data repo files, copied by `init` (package data)
+└── tests/
+```
+
+- The Python package is `notion_mirror`, the CLI command is `notion-mirror`.
+    - `[project.scripts] notion-mirror = "notion_mirror.cli:main"`
+- Dependencies: `httpx`, `PyYAML`. Dev: `ruff`, `pytest`, `respx` (HTTP mocking).
+- Python version: `requires-python` = the oldest version the code supports. Any compatible version works wherever the tool is installed (GitHub, Mac, VPS…) – `uv` installs one if needed. `.python-version` (tool repo, development only) = latest stable.
+- The tool never assumes it runs in its own repo: all paths are relative to the current directory (= data repo root).
+
+
+### Data
+
+```
+~/doc/Notion/
+├── .github/                          # only with the `github` runner
+│   ├── workflows/notion-mirror.yaml  # schedule + dispatch, uses the tool's action
+│   └── dependabot.yml                # version updates
+├── .gitignore                        # .env, .raw/, .venv/
+├── .env                              # secrets (not committed)
+├── .raw/                             # raw content (not committed)
+├── .state.json                       # state
+├── pyproject.toml                    # Python project: the tool as its only dependency
+├── uv.lock                           # exact version of the tool
+├── settings.yaml                     # optional, see Settings
+├── emojis.tsv                        # custom emojis, see Custom Emojis
+├── schedule/                         # only with the `local` runner: cron or launchd file
+├── pages/                            # export output
+└── files/                            # Notion-hosted files
+```
+
+- `pages/` and `files/` always exist and always contain a `.gitkeep`. So Git never fails on a missing or empty folder.
+    - One function creates what's missing. `init` calls it, and so does every run before anything else.
+- GitHub documents `dependabot.yml` only as `.yml`, not `.yaml`.
+
+
+## Setup
+
+How to create a new export project (= data repo).
+
+1. **Create a Notion integration** at https://www.notion.so/developers/connections. You must be a workspace owner.
+    - Authentication method: **API token**, not OAuth. OAuth is for apps that many Notion users install.
+    - Capabilities (Configuration tab): **Read content** and **Read user information** (without email). No write capabilities.
+    - Copy its API token (Configuration tab).
+2. **Share your content:** give the integration access to each top-level page to export. Sub-pages inherit access.
+    - All pages in one place: the integration's **Content access** tab.
+    - Or page by page in Notion: page `•••` → Connections.
+3. **Create the data repo:** in a new folder, run `uvx notion-mirror init`. It asks what it needs (see Init Command).
+4. **Adapt**, if needed: `settings.yaml` and the schedule.
+5. **Run the first export:** `uv run notion-mirror`. There is no state yet, so it exports everything.
+
+No separate test: `init` checks the token and the shared pages. If the result isn't what you want, `wipe` goes back to the start.
+
+
+### Init Command
+
+`notion-mirror init [--runner github|local]` does everything that can be automated. Default runner: `github`.
+
+- It never overwrites a file.
+- It skips the steps that are already done. So it can run again after a problem.
+
+Steps:
+
+1. Check the required programs: `git`, and `gh` (logged in) for `github`. If one is missing, explain how to install it, and stop.
+2. Get the token: `NOTION_TOKEN` from the environment. If absent, ask for it (hidden input).
+3. Check the token: list the top-level pages that the integration sees, and ask for confirmation. This finds the most likely mistake: a page that isn't shared.
+4. Run `git init`.
+5. Create the files from the templates, and `pages/` and `files/`.
+6. Install the tool: `uv sync` creates `uv.lock` and `.venv/`.
+7. Create the first commit, with only the files that `init` created.
+8. Finish the setup of the runner:
+    - `github`:
+        1. If there is no remote, offer to create a **private** GitHub repo (`gh repo create`).
+        2. Push.
+        3. Store the token: `gh secret set NOTION_TOKEN`. No copy stays on the machine.
+    - `local`:
+        1. Store the token in `.env`, unless it came from the environment.
+        2. Print the command that activates the schedule file.
+9. Print what's left to do.
+
+
+### Schedule
+
+- `github`: in the workflow file.
+- `local`: `init` creates one file in `schedule/`, and never activates it itself.
+    - macOS: a launchd file (`.plist`). launchd runs a missed job when the Mac wakes up. cron doesn't.
+    - Linux: a cron file.
+    - cron and launchd don't load the variables of your shell. So `.env` is the reliable place for the token.
+- **Failed run:** nothing starts it again before the next scheduled run.
+    - Nothing is lost: each run reads everything.
+    - Short network problems are handled during the run (see HTTP Client).
+
+
+### Tool Installation
+
+The data repo is a small Python project, managed by [uv](https://docs.astral.sh/uv/).
+
+- `pyproject.toml` has the tool as its only dependency.
+- `uv.lock` pins its exact version. So every place uses the same version, with the same command.
+- **Run:** `uv run notion-mirror …` in the data repo. The rest of this document writes just `notion-mirror`.
+- **Source:** [PyPI](https://pypi.org/). Before the first public release: the tool's Git repo, at a release tag.
+- **Upgrade:** `uv lock --upgrade-package notion-mirror`, commit, push. Dependabot (`uv` ecosystem) can propose it as a PR. Format Versions handles the consequences.
+- **Token:** `NOTION_TOKEN` from the environment. If absent, the CLI reads `.env` in the current directory.
+    - Minimal built-in `KEY=VALUE` parser, no dependency.
+- **Development:** see `testing.md`.
+
+
+## CLI
+
+```
+notion-mirror init [--runner github|local]
+notion-mirror [update] [--dry-run] [--render-only] [--max-duration MIN] [--force-delete] [--verbose] [PAGE ...]
+notion-mirror status
+notion-mirror cron
+notion-mirror wipe
+```
+
+Commands – all run in the data repo root (see Execution for where they're executed):
+
+- `init`: creates or completes a data repo – see Init Command.
+- `update` (default when no command is given): updates the mirror – options below.
+- `status`: overview of the data repo – see Status Command.
+- `cron`: GitHub runs of the workflow – in progress or queued (with start time), last run (end time, result), next scheduled runs. For scripting: exit `0` no run in progress, `4` run queued or in progress, `1` check impossible (the runner isn't `github`, `gh` missing or not logged in, offline).
+- `wipe`: back to the initial state. The next `update` exports everything again.
+    1. Ask for confirmation, before forwarding. Inside Actions, don't ask.
+    2. Delete the content of `pages/`, `files/` and `.raw/`, `emojis.tsv` and `.state.json`.
+    3. Commit and push, like a run.
+
+Options of `update`:
+
+- `PAGE` (positional, 0-n): page ID (with or without dashes) or full Notion URL (extract the 32-hex ID). None = everything shared with the integration.
+- `--dry-run`: read Notion, then print the plan (added/updated/moved/deleted). Change nothing in the mirror, and download no files.
+- `--render-only`: re-render everything in scope from the raw cache + state, **no API calls** (e.g. after a converter change). Missing cache entries are reported, not fetched. An entry whose `last_edited_time` is older than in the state counts as missing: another machine has exported a newer version. Same for files not downloaded yet (e.g. after raising `settings.files.max_size_mb`): their cached links have expired, so they're reported, not downloaded.
+- `--max-duration MIN`: time budget in minutes (default: the `NOTION_MIRROR_MAX_DURATION` environment variable, set by the GitHub action; otherwise unlimited) – see Run Lifecycle.
+- `--force-delete`: bypass the mass-delete guard (see Updating the Mirror – Deletions).
+- `--verbose` (`-v`): verbose logging.
+- `--render-only` makes no API calls, so it can't be combined with `--force-delete` or `--max-duration` (usage error). All other combinations are valid.
+- Paths are fixed, relative to the current directory (= data repo root): `pages/`, `files/`, `.state.json`, `.raw/`.
+- Exit codes (`update`): `0` success; `1` errors (fatal, or some pages failed – successful pages are still written); `2` usage error; `3` unfinished run (time budget reached, no errors) – `pages/` hasn't changed.
+- End-of-run summary: counts of added/updated/moved/deleted pages, files, API calls, duration. Also written to `$GITHUB_STEP_SUMMARY` when present.
+
+
+### Status Command
+
+`notion-mirror status` – what a user wants to know at a glance. With the `github` runner, starts with `git fetch` and warns when the clone is behind (the overview describes the clone).
+
+- **Banners** (top, only when relevant):
+    - GitHub run in progress or queued; next scheduled run soon; last run ended recently.
+    - New tool release available.
+- **Updates:**
+    - Last change: last commit of the tool (a run that changes nothing makes no commit).
+    - Last run and next run: from `cron`, only with the `github` runner.
+    - Unfinished run, if any (see Run Lifecycle).
+    - Schedule (from the workflow's `schedule` – see below).
+- **Stats:** X pages, X databases, X files (rows not shown).
+- **Tool:** installed release vs the release of the last run, settings that differ from the defaults.
+- **Scope** (end): mirrored roots – derived from the state (items whose parent isn't mirrored), no API call – and `settings.exclude`.
+- **Schedule display:** the workflow's cron lines, humanized for the simple patterns, raw otherwise – no cron library:
+    - `M H * * *` → `daily at HH:MM UTC`
+    - `M H D * *` → `monthly on day D at HH:MM UTC`
+    - anything else → field by field: `Day: X, Month: X, Weekday: X`, then `at HH:MM UTC` if minute and hour are plain numbers, otherwise `Hours: X, Minutes: X` – e.g. `17 3 * * 1-5` → `Day: *, Month: *, Weekday: 1-5 at 03:17 UTC`.
+    - The “next run soon” banner only for the two simple patterns (easy to compute); GitHub often starts scheduled runs late, so “soon” is approximate.
+
+
+## Reading Notion
+
+Each run reads **everything** in scope. It never uses edit dates to decide what to read, because some changes don't update them (e.g. a formula, a synced block edited elsewhere).
+
+Notion has no single call that lists a whole workspace, and Search misses items (see `notion.md` – Search). So the tool walks the tree from the top.
+
+
+### Walk
+
+1. **Find the starting points** with Search: the pages and databases at the top of the workspace, or whose parent isn't accessible. Notion guarantees that Search returns them, because they're shared directly.
+    - They go directly in `pages/`.
+2. **Read each page:**
+    1. Retrieve the page: title, dates, parent, icon, cover.
+    2. Get its Markdown and resolve its unknown blocks (see Conversions).
+    3. Its `<page>` and `<database>` tags are its children. Mentions and plain links aren't.
+3. **Read each database:**
+    1. Retrieve the database: title, description, icon, cover, data source.
+    2. Retrieve the data source: schema.
+    3. List the views, and retrieve the first one: column order and sort.
+    4. Query all rows, with all their properties. Each row is a page: only its Markdown is still to be read (step 2.2).
+    5. List the templates. Each template is a page: read it like in step 2.
+4. **Repeat** until there's nothing left to read.
+5. **Compare with Search:** if Search returned an item that the walk didn't reach, read it too. Its `parent` gives its place in the tree.
+
+Details:
+
+- **Item without a clear parent:** a page inside a synced block can appear in several pages. Its place is the one given by its `parent`, resolved from block to page if needed (Retrieve a block).
+- **Linked database:** not readable through the API. It isn't an error (see Output Layout).
+- **Database = one item**, if it has a single data source.
+    - Its key is the data source ID, its name is the title of the **database**, its parent is the database's parent.
+    - Both IDs are stored, because links and `PAGE` can contain either one.
+    - Multiple data sources: see Output Layout.
+- **Database templates** (Notion's feature to create a row from a model): pages that belong to a database, but aren't rows. A query doesn't return them.
+    - They go in the same folder as the rows, with `template: true` in `_notion`.
+    - They aren't in the TSV, because they aren't rows.
+- **More than 25 references** in a property: Retrieve a page property.
+- **To verify:** archived rows – they seem to exist besides the trash (see `notion.md` – Trash and Archive). If so, treat them as deleted.
+
+
+### Scope
+
+- No `PAGE`: everything shared with the integration.
+- With `PAGE`: only these pages and what's below them.
+    - Nothing outside the scope is written, moved or deleted.
+    - An item's path is always its full path in the tree. If a parent isn't in the state, it's retrieved.
+- `settings.exclude` always wins: an excluded item isn't read, and neither is anything below it.
+
+
+### Cost
+
+| Item           | API calls                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| Page, template | 2: page, Markdown                                                                                       |
+| Row            | 1: Markdown                                                                                             |
+| Database       | 5 + 1 per 100 rows: database, data source, list of views, first view, list of templates, then the query |
+
+Unknown blocks and long references add a few calls. Example: 1,200 pages, 2,000 rows and 60 databases take ≈ 4,800 calls, i.e. ≈ 28 min at the default speed.
+
+
+## Updating the Mirror
+
+Once everything is read, the tool compares it with the state, and brings the mirror to the same state as Notion:
+
+- **New item** (not in the state): write its files.
+- **Existing item:** render it again. Write its files only if their content differs, so Git only sees real changes.
+- **Moved or renamed item** (its path differs from the state; includes everything below it): write its files at the new path, delete the old ones.
+- **Item not found:** see Deletions.
+
+Every item in scope is rendered on every run. So links, settings and tool upgrades need no special handling: the next run applies them everywhere.
+
+
+### Deletions
+
+An item in the state and in scope that the run didn't find is deleted, after these checks:
+
+1. **Complete reading:** if anything couldn't be read, delete nothing in this run.
+2. **Confirmation:** retrieve each missing item. A page can move while the tool reads.
+    - It returns 404 or is in the trash: delete its files, and remove it from the state.
+    - It still exists: read it, and keep it.
+3. **Mass-delete guard:** if more than `settings.deletion.max_items` items would be deleted, delete none, but do everything else.
+    - Typical cause: the integration was disconnected from a top-level page.
+    - The run ends with an error, so you get a notification. The next run checks again.
+    - Confirm with `--force-delete`.
+
+
+## Run Lifecycle
+
+**Order of work:**
+
+1. Take the lock. Check Git, then pull.
+2. **Read** Notion into `.raw/` (see Reading Notion). Download new Notion-hosted files to `files/`.
+3. **Plan:** compute the final path of every item, and what to add, update, move and delete.
+4. **Delete** the files of deleted items, and the old files of moved ones.
+5. **Render** all items in scope, from `.raw/` and the plan.
+6. Clean up: empty folders (except `pages/` and `files/`), files that no item uses anymore.
+7. Save the state.
+8. Commit and push.
+
+Rules:
+
+- **Read everything first, write after.** All final paths are known before the first page is written, so all links are right immediately. And if reading stops for any reason, `pages/` hasn't changed: the mirror is never half updated.
+    - Exception: `files/` can already contain new files that no page uses yet. The next complete run uses or deletes them.
+- **Lock:** one run at a time per folder.
+    - The run holds `.raw/.lock` with `flock`. A second run stops with exit `1`: “already running”.
+    - The operating system releases the lock when the process ends, also after a crash.
+- **Moves are not file moves:** old files are deleted, new ones rendered. All deletions come before any writing, so swapped names (`A` → `B`, `B` → `A`) can't overwrite each other. Git detects renames by content: the history is the same.
+- **Item that can't be read** (error after all retries): its files stay as they are, and nothing is deleted in this run. The run ends with exit `1`.
+- **State:** saved atomically (temp file + `os.replace`). Processing an item twice gives the same result, so an interruption during steps 4-7 is repaired by the next run.
+
+
+### Unfinished Runs
+
+Reading takes most of the time. So an interruption (time budget, crash, Ctrl-C) doesn't lose what's already read:
+
+- `.raw/.run.json` contains the start time and the scope of the run. It's deleted at the end of a successful run.
+- If the file exists when a run of everything starts, that run continues the previous one: it doesn't read again the items read since that start time.
+    - After more than 24 h, it starts again from zero: the content would be too old.
+    - An item with a file that's missing in `files/` is read again, because its saved link has expired. This happens on GitHub, where an unfinished run only keeps `.raw/`.
+- Interrupted `PAGE` runs aren't continued: they're short.
+- **Time budget** (`--max-duration`): finish the current item, stop reading, exit `3`. The next run continues.
+- **On GitHub:** the action's budget (100 min) is below the job's timeout (120 min), so there's always time to save `.raw/`. An unfinished run isn't a failure.
+
+
+## Git Integration
+
+Same code path on a machine and on GitHub (`git.py`, via the `git` CLI). Skipped entirely on `--dry-run`. A data repo is always a Git repo.
+
+**Tool files** = `pages/`, `files/`, `emojis.tsv`, `.state.json`: written only by the tool, one run at a time (see Execution). The user's own files and commits are never touched.
+
+- **Before the run:**
+    - Refuse (exit `1`, clear message) if the current directory isn't the root of a Git repo, a merge, rebase or cherry-pick is in progress, or HEAD is detached.
+    - `git pull --rebase --autostash` – on GitHub too: a run that waited behind another one starts from the commit of when it was triggered, not from the latest.
+    - Leftovers of an interrupted run (uncommitted tool files, unpushed commit) are kept: the run brings everything to the right state.
+- **After the run:** if tool files changed → `git add -A`, then `git commit --` with only the tool paths, even if other changes are staged. Then push.
+    - Case-only rename (`ideas` → `Ideas`): `git rm --cached` the old path first – otherwise Git on macOS ignores the change, and links break on GitHub.
+    - Message: `Notion mirror <tool release>[ (selected pages)]: N added, N updated, N moved, N deleted – <duration HH:MM:SS>`. The commit history is the run log (no run info in the state).
+    - Push rejected (e.g. `settings.yaml` pushed meanwhile) → `git pull --rebase --autostash`, push again.
+- **Conflict** (before or after the run) → `git rebase --abort`, show Git's own message, exit `1`. It can only happen if something else wrote in the tool files, e.g. a run on another machine at the same time.
+- **No remote/upstream** → only commit.
+- Commit identity: the user's Git config locally; `github-actions[bot]` in Actions (set by the action).
+- Manual edits in tool files are overwritten by the next run.
+
+
+## Raw Content
+
+Path: `.raw/`
+
+What the tool read from Notion. Not committed: it largely duplicates `pages/`. Deleting it is always safe.
+
+It has three uses:
+
+- Separate reading from writing (see Run Lifecycle).
+- Continue an unfinished run.
+- `--render-only`: test a change in the converter without reading Notion again.
+
+Content:
+
+- One JSON file per item, `.raw/<id>.json`:
+    - `id`, `last_edited_time`, `fetched_at`
+    - `fetch` format version. An entry with another version than the tool's counts as missing (see Format Versions).
+    - page or row: metadata, properties, and the Markdown **after** unknown-block resolution
+    - database: metadata, schema, first view, row order
+- Signed file URLs in it expire after ≈ 1 h. That's fine: files are downloaded while reading, and identified by the stable part of the URL.
+- Entries of deleted items are removed.
+- **On GitHub:** kept between runs with `actions/cache`.
+    - Restore with prefix `notion-raw-`, save under `notion-raw-<run_id>-<run_attempt>`, as entries can't be overwritten.
+    - Limits: 10 GB per repo (oldest entries deleted first), 7 days without access.
+
+
+## Output Layout
+
+```
+pages/
+├── Projects.md
+├── Projects/
+│   ├── Van Build.md
+│   ├── Van Build/
+│   │   └── Wiring.md
+│   ├── Ideas.md
+│   ├── Ideas.{1}.md                # 2nd sibling page titled “Ideas”
+│   ├── Tasks.tsv                   # database “Tasks”: data
+│   ├── Tasks.yaml                  # database “Tasks”: information
+│   └── Tasks/                      # database “Tasks”: rows
+│       ├── Fix the roof.md         # row
+│       └── Fix the roof/           # sub-pages of a row
+│           └── Notes.md
+└── Inbox.md
+
+files/
+├── diagram.{12a3b4d5efa678bcd90ef1ab234c567d}.png
+└── diagram.{98f7e6d5c4b3a2910f8e7d6c5b4a3921}.png
+```
+
+- Every exported item `Name` owns its files `Name.<ext>` and an optional sibling folder `Name/` for its children (created only when needed):
+    - Page → `Name.md` (+ `Name/` for sub-pages).
+    - Database → `Name.tsv` + `Name.yaml` (+ `Name/` for rows) – inline and full-page DBs alike.
+- **To be defined if encountered:** databases with multiple data sources (possible since API 2025-09-03).
+- Linked database views (not the source) → not exported as data; just a link to the source DB if exported.
+
+
+## Naming
+
+Single source of truth for every file and folder name (pages, databases, rows, `files/`).
+
+
+### Sanitizing
+
+One function `safe_filename(title) -> str`. Replacement lists and their defaults: `default-settings.yaml`. Applied in this order:
+
+1. Normalization:
+    - Unicode **NFC** normalization (macOS NFD pitfall).
+    - Fullwidth forms (U+FF01-U+FF5E, e.g. `＂` `？` `：` `｜`) → their ASCII equivalents (NFKC on these characters only), so the next steps handle them.
+    - Control characters removed (incl. NUL).
+    - Invisible format characters removed (Unicode category Cf: zero-width space, BOM, bidirectional marks…).
+        - Except the zero-width joiner (U+200D), needed by emoji sequences like `👨‍👩‍👧`.
+2. Custom replacements (regex): `settings.naming.replacements`, in order.
+    - A list in `settings.yaml` replaces the default one, like any list.
+    - The item `defaults` inserts the default rules at that position. So your rules can come before or after them, and you still get their updates.
+3. Mandatory replacements: `settings.naming.reserved`.
+    - Always applied – links and paths depend on them.
+    - The set of characters is fixed by the tool – only their replacement can be overridden, individually.
+    - A replacement containing a mandatory character, or an unknown character → settings error.
+4. Cleanup: whitespace collapsed to a single space; leading `-`, dots and spaces removed; trailing dots and spaces removed.
+5. Max `settings.naming.max_length` characters.
+    - Cut on a character boundary, then trailing dots and spaces removed again.
+    - Whole filename incl. suffix and extension under 255 bytes.
+6. Protect our file extensions: Final `.(md|tsv|yaml)` (any case) → `_<ext>`: a page titled `Foo.md` gets `Foo_md.md` and `Foo_md/`, instead of a folder `Foo.md/` that clashes with the file of page `Foo`. Not for `files/`.
+7. Empty result → `settings.naming.empty`.
+
+- Target: macOS (and Linux) – any Unicode is fine there except `/` and NUL. Not Windows-safe by default: `"` and reserved names (`CON`, `NUL`, `COM1`…) are allowed. **To decide** if a Windows user appears.
+- Emojis are kept as-is; the page icon is not prepended.
+
+
+### Collisions
+
+- Compared among siblings, **case-insensitively** (APFS default), on the item name **without extension** – an item owns `Name.*` + `Name/`, so page `Foo` and DB `Foo` collide.
+    - Not in `files/`: the ID in the name makes it unique (see Files).
+- Suffix `.{<n>}` before the extension, starting at 1: first item keeps the plain name, next ones get the first **free** number – applied identically to all files and the folder of the item.
+- Assignment ordered by `created_time` then ID, and **persisted in state** so a suffix never jumps to another item.
+- Only names get suffixes – titles (front matter, `# Title` heading) stay exactly as in Notion.
+
+
+## Links
+
+- All local links use **angle-bracket destinations**, relative to the linking file, without any encoding: `[Wiring](<Van Build/Wiring.md>)` (CommonMark; works in GitHub, VS Code, Obsidian). `<` `>` `?` `#` can't occur in names (sanitized).
+- Link labels: `\` `[` `]` escaped with `\`.
+- A target is local if it exists in the state file (anything exported, not only the current run's scope) or in this run's plan → relative link. Otherwise (never exported, not shared with the integration) → keep the Notion URL unchanged.
+    - A Notion URL can contain the ID of the database or of its data source: both are looked up.
+- Notion block anchors (`#<block-id>`) are dropped: they can't resolve locally (the Markdown has no block IDs to anchor to).
+- Conversions (local targets; path and title come from the target's state entry):
+    - Child page `<page url="…">Title</page>` → `[Title](<…/Title.md>)`.
+    - Database `<database …>Title</database>` → `[Title](<…/Title.tsv>)`.
+    - Mentions of pages/databases `<mention url="…">Label</mention>` → `[Title](<…>)`.
+    - Plain Markdown links to `notion.so` / `notion.site` URLs containing a page ID → `[text](<…>)`.
+- **Labels:**
+    - Tags (`<page>`, `<database>`, `<mention>`): the target's current title, like in Notion.
+    - Plain Markdown links: the text written by the user is kept, only the destination changes.
+- Not 1:1 re-importable into Notion – accepted (not an objective; Notion tags could be recreated later from `.md`/`.tsv` extensions if ever needed).
+
+
+## Page Markdown
+
+Front matter, then body.
+
+
+### Front Matter
+
+- Written with `yaml.safe_dump(…, sort_keys=False, allow_unicode=True, width=float("inf"))` – default output, no custom formatting.
+- `_notion` first (Notion metadata, can't clash with DB property names), then `title` – or, for DB rows, all properties (see Databases).
+- `_notion` keys in this order: `id`, `url`, `created`, `updated`, `icon`, `cover`.
+    - `template: true` comes last, only for database templates.
+    - `icon`: emoji as-is; custom (uploaded) icon → downloaded to `files/`, relative path; external URL → kept. Omitted when none.
+    - `cover`: same rules. Omitted when none.
+- Dates: ISO 8601 UTC with `Z`, as strings.
+
+
+### Body
+
+- After the front matter: `# <Title>`, blank line, `---`, blank line, then the content. Title = exact Notion title (no icon, no suffix); DB rows use the title property value; empty → `Untitled`.
+    - **To verify:** whether the v2 output already includes the page title – if so, strip it.
+- Heading levels kept as in Notion (Heading 1 → H1, no shifting); pages may contain several H1s.
+- Formatting: LF line endings, exactly one trailing newline. 2 blank lines before headings, except: page title, first after a `---`, or consecutive headings.
+
+
+### Conversions
+
+Goal: plain Markdown wherever it doesn't lose information (primary objective: LLM readability).
+
+- **Headings:** `#`…`####`.
+    - **To verify:** whether the endpoint returns `<h1>`–`<h4>` tags for plain headings – if so, convert them.
+- **Toggle headings** → regular headings (toggle state dropped).
+- **Toggle lists** → regular bullet list items: summary = item text, children = nested content (indented under the item). They're often mixed with bullet items in Pascal's notes, so the result must be a single coherent list.
+    - **To verify:** how the endpoint writes plain toggle lists and the children of list items – Notion's docs only describe toggle headings (`<toggle heading="h2">`).
+- **Colors** must never be lost. When a converted block carries a color, keep it as inline `<span color="…">…</span>` around its text (e.g. `## <span color="red">Title</span>`, `- <span color="blue_bg">Item</span>`). Inline colors already in `<span>` stay as-is.
+- **Everything else** (callouts, columns, tables, equations, synced blocks…) stays as Notion-flavored Markdown.
+- **Approach:** line-based transformer – tracks code fences, indentation and open tags, converts only the constructs above and copies every other line unchanged. No full parse + re-serialization: no parser exists for Notion-flavored Markdown, and re-serializing would reformat everything.
+- **Notion-hosted media/files** → see Files.
+- **Meeting notes:** exported as returned, without transcripts (Pascal doesn't use them); `include_transcript` stays `false`, the placeholder is kept as-is.
+- **Unknown blocks / truncation** (see `notion.md` – Markdown Endpoint) – resolve every `<unknown …/>` placeholder found in the Markdown, which is the source of truth (`unknown_block_ids` is capped at 100):
+    1. By `alt` (block type):
+        - `bookmark`, `link_preview` → Retrieve a block (`GET /v1/blocks/{id}`) → plain Markdown link on its own line: `[caption or URL](<URL>)`.
+        - `embed` → Retrieve a block → `<embed source="URL">caption</embed>` (Notion-flavored Markdown).
+        - `breadcrumb` → removed (no content).
+        - `link_to_page` → Retrieve a block → `<mention url="…" />` to the page.
+        - Anything else (truncated content) → markdown endpoint with the block ID → splice the returned Markdown in place of the placeholder, keeping the placeholder's indentation for nested content.
+    2. Repeat on spliced content (it can contain placeholders itself), with a visited set and a max depth.
+    3. 404 `object_not_found` (block not shared with the integration), bare `<unknown>`, `template`, or any other failure → keep the placeholder unchanged (self-explanatory for an LLM) and log a warning once per type.
+    - **To verify:** URL format of placeholders (host, dashes in the ID); whether the spliced Markdown includes the block itself or only its children; indentation of nested results; whether non-shared child **pages** appear as `<unknown>` or `<page>`; `alt` values actually returned.
+
+
+## Files
+
+Path: `files/`
+
+Kept deliberately simple: Pascal almost never uploads files to Notion (files live in Google/Proton Drive and are being moved out of Notion). Options for heavier users: see Open Source.
+
+- Flat folder at repo root. Name: `<name>.{<id>}.<ext>`
+    - `<name>` and `<ext>`: original filename (URL-decoded basename of the URL path), sanitized per Naming.
+    - `<id>`: the file's identity (see below), without dashes.
+    - So two files never have the same name, and the tool knows which files it already has without the state file.
+    - If the sanitized name changes (e.g. after a change in the settings), the file with the same ID is renamed.
+- Any `source`/URL on Notion's file hosts (S3 `prod-files-secure…`, `file.notion.so`, etc.) → download, replace by relative link (per Links), **no query string/signature**. External URLs untouched.
+    - Hosts seen in a real workspace: `prod-files-secure.s3.us-west-2.amazonaws.com`, `s3-us-west-2.amazonaws.com`.
+- Download while reading, right after the item's content. Signed URLs expire after ≈ 1 h, and reading everything can last longer.
+- **Identity** = the stable part of the Notion file URL (the file UUID in the path), never the signed query string. Same identity → don't re-download.
+    - **To verify:** that identity is stable across exports and changes when the file is replaced.
+- Delete files no longer referenced by any exported item. Files have no page of their own in Notion, so there's nothing to confirm: the pages that used them are already up to date. Not when something couldn't be read, or with `PAGE`.
+- Skip (with warning) files > `settings.files.max_size_mb` – checked with `Content-Length` before downloading (GitHub rejects files > 100 MiB, which would block every following push).
+
+
+## Custom Emojis
+
+Path: `emojis.tsv`
+
+In a text, Notion only gives the name of a custom emoji (`:name:`). This file links each name to its image.
+
+- One row per custom emoji of the workspace, sorted by name. Columns: `name`, `file` (relative path of the image), `id`.
+- Same format as the databases' TSV files (see TSV).
+- The images are in `files/`, like all other files.
+- Source: List custom emojis, on every run of everything.
+- The file always exists. Without custom emojis, it only contains the column names.
+- The texts themselves aren't changed.
+
+
+## Databases
+
+### Rows
+
+Filename: `<Row Title>.md`
+
+Same as pages (front matter, title heading, body), but after `_notion` come **all properties**, under their real names (the title property replaces `title`), in column order (see TSV).
+
+Property mapping (YAML; empty values → `null` / `[]`, keep keys present for stable diffs):
+
+| Type                               | YAML value                                                                                |
+| ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| title, rich_text                   | plain text (no Markdown formatting)                                                       |
+| number                             | number                                                                                    |
+| select, status                     | option name                                                                               |
+| multi_select                       | list of names                                                                             |
+| date                               | `start` (date or datetime); range → `{start, end}`                                        |
+| checkbox                           | bool                                                                                      |
+| url, email, phone_number           | string                                                                                    |
+| people, created_by, last_edited_by | list of names (fallback to user ID if name unavailable)                                   |
+| relation                           | list of relative paths if exported, else Notion URLs (fetch all pages if > 25 references) |
+| files                              | list of relative `files/` paths (Notion-hosted) or URLs (external)                        |
+| formula                            | computed value (string/number/bool/date)                                                  |
+| rollup                             | computed value(s) (number, date, or list)                                                 |
+| unique_id                          | `PREFIX-123`                                                                              |
+| created_time, last_edited_time     | ISO datetime                                                                              |
+| verification, button, others       | sensible string or skip – log once per type, ask Pascal if unclear                        |
+
+
+### TSV
+
+Filename: `<DB Name>.tsv`
+
+- **Columns:**
+    1. `_icon` – only if the first view shows page icons; **to verify** whether the API exposes that setting – fallback: only if at least one row has an icon.
+    2. All properties, in the first view's column order (`configuration.properties`), hidden ones included (after the visible ones); fallback: title first, then the order returned by the API.
+    3. `_file` (relative path to the row's `.md`).
+    4. Notion metadata: `_id`, `_created`, `_updated`.
+    - Tool columns start with `_`, like `_notion` in front matter, so they can't clash with property names.
+- **Rows:** all rows (view filters are **not** applied), from Query a data source with the first view's `sorts` (Notion does the sorting – no reimplementation of its sort rules) and `filter_properties` = all properties (100 rows per call). First view without sorts → by the title column, then `created_time`, then ID. More than 25 references → Retrieve a page property (see `notion.md` – Endpoints).
+    - **To verify:** whether the list views endpoint returns views in tab order (= first view identifiable).
+- Values: same mapping as YAML, flattened to text – dates ISO, date range `<start>, <end>`, booleans `true`/`false`, empty = empty cell.
+- Lists (every list-type property, even with a single item): compact JSON array, e.g. `["Roof", "Urgent"]` (`json.dumps(..., ensure_ascii=False)`). Unambiguous and self-explanatory; JSON already escapes quotes, tabs and newlines, so list cells skip the TSV escaping below.
+- Escaping: `\` → `\\`, tab → `\t`, newline → `\n`, CR removed. No quoting.
+- UTF-8, LF, trailing newline.
+
+
+### YAML
+
+Filename: `<DB Name>.yaml`
+
+What the TSV can't hold about the database. Same format as front matter, with these keys:
+
+1. `_notion`: `id`, `data_source_id`, `url`, `created`, `updated`, `icon`, `cover`
+2. `title`
+3. `description`
+4. `schema`: the properties, in the TSV's column order. For each one:
+    - `name` and `type`
+    - `options`, for select, multi-select and status
+    - `formula`: its expression
+    - `relation`: path of the target database, or its Notion URL if it isn't exported
+    - `rollup`: relation, property and function
+
+The schema comes from the data source, without extra API calls. The database views could be added later.
+
+
+### Views
+
+Not exported. The first view only sets the TSV's column order and row sort (see TSV).
+
+
+## State File
+
+Path: `.state.json`
+
+Committed at repo root. Pretty-printed (indent 2, sorted keys) for readable diffs. Proposed shape:
+
+```json
+{
+  "versions": {
+    "tool": "1.2.5",
+    "state": 3
+  },
+  "items": {
+    "<id>": {
+      "type": "page | row | template | database",
+      "database_id": "<id>",
+      "path": "pages/Projects/Van Build.md",
+      "parent": "<id>",
+      "title": "Van Build",
+      "last_edited_time": "2026-12-07T18:40:00Z"
+    }
+  }
+}
+```
+
+- `database_id`: databases only (the key is the data source ID).
+- Purpose:
+    - find what moved, was renamed or was deleted
+    - keep collision suffixes stable
+    - link to items outside the scope of a `PAGE` run
+- It contains nothing that changes on every run (e.g. the date of the run). So a run without changes makes no commit.
+- If the state file is missing → export everything; refuse to run (exit `1`) if `pages/` isn't empty (`.gitkeep` doesn't count), with an explanatory message: `.state.json` is missing but `pages/` isn't empty – the state file was deleted, or this isn't a new export; restore `.state.json` (e.g. from Git) or empty the folder.
+    - `files/` doesn't count: an interrupted first run already leaves files there.
+- `versions`: see Format Versions.
+
+
+## Format Versions
+
+A tool upgrade usually needs no special handling: the next run renders everything again. Two formats need a version, because the tool reads back what an older release wrote. Each one is an integer in the code.
+
+| Version | Stored in            | Bump when                                     | Effect when the stored value is lower           |
+| ------- | -------------------- | --------------------------------------------- | ----------------------------------------------- |
+| `state` | `.state.json`        | the structure of the state file changes       | migration functions run in sequence (see below) |
+| `fetch` | each file in `.raw/` | what's read or stored in `.raw/` changes      | the entry counts as missing                     |
+
+- **State migrations:** one small function per step in `migrations.py`, named `<format type>_<target revision>()`, e.g. `state_3(state: dict) -> dict` (from 2 to 3), registered in order.
+    - On load, the tool applies every step from the stored version to the current one. So upgrades can skip releases.
+    - Each migration is a pure dict transformation, tested with a sample state file of the previous version.
+    - Why not start from an empty state instead: the state holds the current paths and suffixes. Without them, the tool can't tell which files to delete.
+- **State newer than the tool** → refuse to run, error message: upgrade the tool. Only happens after a downgrade, as `uv.lock` gives the same version everywhere.
+- `versions.tool` is informational (also in commit messages).
+- **Safeguard against a forgotten bump:** code whose change requires a bump carries a `⚠️ VERSION:` comment naming the version (see `CLAUDE.md`).
+
+
+## Settings
+
+Path: `settings.yaml`
+
+Referenced in this spec as `settings.<key path>`, e.g. `settings.naming.max_length`.
+
+Two files, loaded in this order:
+
+1. `default-settings.yaml` in the tool package – every key with its default value and a short explanation; single source of truth for defaults and for the list of valid keys. This document only describes what the settings do.
+2. `settings.yaml` at the data repo root (optional, committed) – only the keys to override.
+
+- Merge: mappings merged key by key; scalars and lists replace the default.
+    - An empty key (`null`) is an empty list for the settings that are lists.
+- A key in `settings.yaml` that doesn't exist in the defaults → error (catches typos).
+- A changed setting applies everywhere at the next run. Newly excluded items are deleted (mass-delete guard applies).
+- `settings.exclude` contains IDs. A URL also works: the tool extracts its ID, like for `PAGE`.
+- **Not settings:** collision suffix, runner (see Execution), schedule (GitHub only reads it from the workflow file – single source of truth), token (secret: env/`.env`), time budget (`--max-duration`).
+
+
+## HTTP Client
+
+- `httpx.Client` with base URL `https://api.notion.com/v1`, headers `Authorization: Bearer $NOTION_TOKEN`, `Notion-Version: 2026-12-01`, sensible timeouts.
+- Client-side throttle: `settings.api.requests_per_second`, for all calls together.
+- Retries: see `notion.md` – Limits and Errors; max ≈ 6 attempts; log each retry at verbose level.
+    - No network (e.g. a Mac that just woke up): try again for up to 5 min, then stop with exit `1`.
+- Generic pagination helper (`start_cursor` / `has_more` / `next_cursor`).
+- Count API calls for the summary.
+- Up to 4 requests in parallel, with one shared throttle for all of them.
+    - Measured on a real workspace (Dec 2026): 143 pages per minute one by one, 174 with 2 in parallel, 175 with 4 or 8. Notion refused none.
+    - 4 instead of 2 leaves a margin for slow responses.
+
+
+## GitHub Actions
+
+### Composite Action
+
+Path: `<tool repo>/action.yaml`
+
+What a run needs around the tool on GitHub. The tool itself comes from the data repo's `uv.lock` – so the action can be referenced by its major version (`@v1`), and stays the same for most releases.
+
+- Inputs:
+    - `token` (required)
+    - `options`: the workflow's inputs as JSON (see Workflow)
+    - `max-duration`: minutes, default 100. Used when `options` contains none.
+- Outputs: `status` (`complete | unfinished | errors`), counts.
+- Steps:
+    1. `astral-sh/setup-uv`.
+    2. Set the Git identity to `github-actions[bot]`.
+    3. Restore the raw cache (`actions/cache/restore`).
+    4. Run `uv run --locked notion-mirror` with the options (pulls, commits and pushes itself – see Git Integration), capturing the exit code (don't fail yet).
+    5. Save the raw cache (`actions/cache/save`), even after errors.
+    6. Fail the step on any exit code other than `0` or `3` (an unfinished run is not a failure).
+- Action versions (`setup-uv`, `cache`, `checkout`): latest major at implementation time.
+
+
+### Workflow
+
+Path: `<data repo>/.github/workflows/notion-mirror.yaml`
+
+- Created by `init` (template in the tool package).
+- Triggers:
+    - `schedule`: once per night (e.g. `17 3 * * *` UTC).
+    - `workflow_dispatch`: a form with one field per option – also used by Forwarding.
+- **Form fields = CLI options:** each field has the name of its option. So one generic function translates in both directions, without code per option.
+    - `command`: choice, `update` or `wipe`
+    - `pages`: text, IDs or URLs separated by spaces
+    - `dry-run`, `render-only`, `force-delete`, `verbose`: checkboxes
+    - `max-duration`: text, minutes
+    - A test compares the fields with the CLI options, so that they can't diverge.
+- `permissions: contents: write`; `concurrency: { group: notion-mirror, queue: max }`; `timeout-minutes: 120`.
+    - `queue: max`: runs wait for each other. By default, GitHub cancels a waiting run when a newer one arrives.
+- Steps: `actions/checkout` → `uses: ppo/notion-mirror@v1` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. A scheduled run has no form values: it updates everything.
+- **Failure notification:** built into GitHub, no code. A run with errors fails the job → GitHub notifies by email/web (setting: notify only for failed workflows). Notifications of scheduled workflows go to the user who created the workflow or last changed its `schedule`. Re-run manually via `workflow_dispatch`. Ref: https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs
+
+
+## Testing
+
+See `testing.md`.
+
+
+## Known Limitations
+
+- Not exported: comments, page history, page permissions, database views, linked database views, meeting note transcripts, blocks not shared with the integration (placeholder kept), and any block content neither the markdown endpoint nor the block fallback returns.
+- A change in Notion **during** a run can be missed. The next run gets it.
+- After a `PAGE` run that renames or moves a page, links to it from outside the scope are wrong until the next run of everything.
+- Toggle state (open/closed, toggle headings) is not preserved.
+
+
+## Rejected Alternatives
+
+Decided during the design discussion (08-19 Dec 2026) – don't re-propose without new facts.
+
+- **Existing tools and services** (cookie/`token_v2` exporters, SaaS Git backups, API-based exporters): see `existing-solutions.md`.
+- **HTML export:** noisy diffs; unnecessary since Notion-flavored Markdown keeps colors.
+- **Collision suffixes:** `.2` (ambiguous with dotted titles), `[n]` (glob chars, breaks Obsidian links), `(n)` (common in titles), `__n` (looks like an ID), ` {n}` (less clear) → `.{n}`.
+- **Slug/URL-safe file names:** ruin French titles.
+- **Top-level `databases/` folder** or `<DB Name>/__<DB Name>.tsv`: loses tree context, name clashes.
+- **Toggles:** custom `#>`/`#<` syntax (not a CommonMark heading; open/closed state not in the API); `<details>` for toggle lists (doesn't mix with bullet lists).
+- **Two runners for the same data repo** (e.g. GitHub + Mac): two raw caches, conflicts to handle → one runner per repo.
+- **Reading only the changes** (Search + edit dates): faster, but not exact.
+    - Search returned only a third of the items of a real workspace (Dec 2026).
+    - Some changes don't update the edit date.
+- **Views file** (`<DB Name>.views.yaml`, raw view responses): unreadable (property IDs only).
+
+
+## Open Points
+
+- Results of every “To verify” item – report to Pascal before implementing what depends on them.
+- How Claude will consume the export: Claude Project synced from the GitHub data repo vs Claude Code on a local clone – may influence output details (e.g. an index file).
+- Updates during the day with webhooks: see below.
+
+
+### Updates During the Day
+
+Later, once the nightly run works well. Notion's webhooks say which pages changed, so GitHub only updates those. The nightly run stays the reference, because Notion doesn't guarantee that every event arrives.
+
+1. Notion sends each event to a small function on Vercel.
+2. The function checks the signature and collects the page IDs for 15 min, with [Vercel Workflows](https://vercel.com/docs/workflows).
+3. It starts the GitHub workflow once, with all these IDs.
+
+- The function never sees any content. It has two secrets: Notion's webhook token, and a GitHub token limited to the Actions of the data repo.
+- The tool needs a new option: update only the given pages, without what's below them.
+- **To decide:** language of the function, delay, and whether to offer it to other users.
+
+
+## Open Source – To Decide
+
+Not validated – options to discuss before publishing the tool. Pascal's own setup doesn't depend on any of this.
+
+
+### Files for Heavy Uploaders
+
+Flat `files/` works for Pascal (almost no uploads). Users who paste screenshots and attach PDFs get many `image.{<id>}.png`: meaningless names and one huge folder.
+
+| Option                  | Example                                   | Pros                                    | Cons                                                    |
+| ----------------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------------------------- |
+| A. Flat (current)       | `files/image.{<id>}.png`                  | Simplest                                | Meaningless names, one big folder                       |
+| B. Mirror the page tree | `files/Projects/Van Build/image.png`      | Context from the path, small collisions | Files move when pages move; shared files need one place |
+| C. Next to the page     | `pages/Projects/Van Build/image.png`      | Closest to the content                  | Mixes files with sub-pages in `Name/` folders           |
+| D. Content-addressed    | `files/3f9a…c2.png`                       | Stable, natural de-duplication          | Unreadable names                                        |
+
+- Recommendation: `settings.files.layout: flat | tree` (A default, B for heavy uploaders); a file used by several pages lives under the first page by `created_time`.
+- Size: `settings.files.max_size_mb` exists; add `settings.files.download: false` (keep a placeholder with the Notion page URL instead of the expiring signed URL). Document Git LFS as an option for big binaries – binaries stay in Git history forever.
+
+
+### Other Points
+
+- **License:** MIT (simple, permissive).
+- **Distribution:** PyPI (decided). Published from GitHub Actions with trusted publishing: no token to manage. The name `notion-mirror` was free on 23 Dec 2026.
+- **Docs:** README with setup for a new user (integration, `init`, workflow).
