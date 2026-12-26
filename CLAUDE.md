@@ -43,4 +43,5 @@ Tool that exports Notion content to Markdown/TSV in a Git repo, via the official
 - Lint/format: `uv run ruff check .` / `uv run ruff format .`
 - Tests: `uv run pytest`
 - Accept a new rendering, then review the diff: `uv run pytest --update-golden`
+- Test repeated runs on the real Notion: `uv run --env-file .env kitchen-sink/check.py` (see `docs/testing.md`)
 - Run against real data, from `.sandbox/` (git-ignored development data repo – never the real one): `uv run --project .. notion-mirror [PAGE ...]`

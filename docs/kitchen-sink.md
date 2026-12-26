@@ -14,7 +14,10 @@ A page tree in Notion with one example of everything the tool must handle. How t
 3. Copy `.env.example` to `.env`, and fill in both variables.
 4. Run `uv run --env-file .env kitchen-sink/create.py`. It creates three pages in the root page: “Manual”, “Not Shared” and “Shared”.
 5. Create the “Dev data repo” connection.
-6. Copy `.env.data.example` to `.sandbox/.env`, and fill in the token of this connection.
+6. Prepare `.sandbox/`:
+    1. Run `git init .sandbox`.
+    2. Copy `.env.data.example` to `.sandbox/.env`, and fill in the token of this connection.
+    3. Create `.sandbox/.gitignore` with two lines: `.env` and `.raw/`.
 7. Follow “Before You Run the Tool” in the page “Manual”. You can already do it while the script creates the others.
 
 To start again, for example after a change in `kitchen-sink/`, repeat only steps 4 and 7. The script asks for a confirmation, then replaces the content of the three pages. They stay the same pages, so their access doesn’t change. Don’t delete them by hand: the script would create new ones, without this access.
@@ -72,6 +75,7 @@ The API ignores a Button property without an error. So the script checks that No
 ```
 kitchen-sink/
 ├── create.py       # reads the files below and calls the API
+├── check.py        # changes the pages and checks the mirror (see `testing.md` – Repeated Runs)
 ├── pages.yaml      # tree of pages, and the description of its format
 ├── content/        # content of the pages and rows, in Notion-flavored Markdown
 ├── databases/      # properties, views and rows

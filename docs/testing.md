@@ -18,10 +18,11 @@ A new data repo needs no test: `init` checks the token and the shared pages (see
     - Run without changes: no file written, no commit.
     - Finding items: sub-page unknown to Search, item that only Search knows, page moved during the run.
     - Deletions: item that can't be read → nothing deleted, incomplete query results, mass-delete guard.
-    - Unfinished runs: continued, too old → started again, `pages/` unchanged.
+    - Interruptions: `pages/` unchanged while reading, repaired by the next run while writing.
     - `PAGE`: nothing outside the scope changes, parent not in the state.
     - `--render-only`, incl. an entry older than the state.
     - Second run while one is in progress.
+    - Unknown files: moved to `quarantine/`, same name twice, new page with the same name.
     - Custom emojis: none, several, one also used as a page icon.
 - **Git tests** on temporary repos: rebase in progress, detached HEAD, leftovers of an interrupted run, user's own commits and changes kept, push rejected then rebased, conflict → rebase aborted, no remote, empty `pages/` and `files/`, case-only rename.
 - **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, missing `gh`, wrong token, no shared page.
@@ -37,23 +38,26 @@ A new data repo needs no test: `init` checks the token and the shared pages (see
 A page tree in Notion with one example of everything the tool must handle. Its content and how to create it: `kitchen-sink.md`.
 
 
-### Scenario
+### Repeated Runs
 
-Run the tool, make these changes in Notion, run it again, and review the Git diff:
+What changes in Notion must change in the mirror, and nothing else. A script tests this on the real Notion.
 
-1. Edit a page; edit only a property of a row.
-2. Add a sub-page, a row, a database.
-3. Rename a page that others link to, and a relation target; change only the case of a title; swap the titles of two siblings.
-4. Move a page with sub-pages; move a page into a column.
-5. Delete a page and a row; archive a row (if Notion offers it); restore one of them.
-6. Change the first view's sort, a select option's name, a database's title.
-7. Replace and delete images: follow “After You Ran the Tool” in the page “Manual”.
-8. Run again without any change → no commit.
+1. Start from a new Kitchen Sink: follow `kitchen-sink.md` – Creation, from step 4.
+2. Run `uv run --env-file .env kitchen-sink/check.py`. It checks first that the connection of `.sandbox/` reads “Shared”, but not the root page. Then, for each step, it:
+    1. changes the content in Notion
+    2. runs the tool in `.sandbox/`
+    3. checks the files, the links and the commit
+3. Replace and delete images: follow “After You Ran the Tool” in the page “Manual”. Then run the tool.
+
+- The script stops at the first problem. Each step makes a commit in `.sandbox/`, so `git show` there displays what happened.
+- Steps: edit, add, rename, move, delete, restore, change a database, change nothing.
+- Afterwards, the Kitchen Sink is different from its files. Create it again before the next test.
+- The API can't move a page into a column, or rename an option of a select. Automated tests cover the first one. The second one needs no test, because each run renders everything.
 
 
 ## Development Runs
 
-`.sandbox/` in the tool repo (git-ignored) is a data repo for development: `git init` inside, no remote. Its `.env` contains the token of the “Dev data repo” connection (see `kitchen-sink.md` – Connections).
+`.sandbox/` in the tool repo (git-ignored) is a data repo for development: its own Git repo (see `kitchen-sink.md` – Creation), no remote. Its `.env` contains the token of the “Dev data repo” connection (see `kitchen-sink.md` – Connections).
 
 - Run the working copy: `uv run --project .. notion-mirror` – each run makes a commit, so `git show` displays what a code change did to the output.
 - Never run unreleased code in the real data repo.

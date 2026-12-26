@@ -339,20 +339,24 @@ def _confirm(titles: list[str]) -> bool:
     return input("Are you sure? [y/N] ").strip().lower() == "y"
 
 
-def main() -> int:
-    """Create the Kitchen Sink, or fill it again. Return the exit code."""
+def connect() -> tuple[WritingClient, str]:
+    """Return a client and the ID of the root page, from the variables in `.env`."""
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     log.setLevel(logging.INFO)
     token = os.environ.get(TOKEN_NAME)
     root_id = parse_id(os.environ.get(ROOT_NAME, ""))
     if not token:
         log.error("❌ %s is missing in `.env`", TOKEN_NAME)
-        return 2
+        sys.exit(2)
     if not root_id:
         log.error("❌ %s must be the ID of a page, in `.env`", ROOT_NAME)
-        return 2
+        sys.exit(2)
+    return WritingClient(token, load_settings()["api"]["requests_per_second"]), root_id
 
-    client = WritingClient(token, load_settings()["api"]["requests_per_second"])
+
+def main() -> int:
+    """Create the Kitchen Sink, or fill it again. Return the exit code."""
+    client, root_id = connect()
     kitchen_sink = KitchenSink(client)
     entries = yaml.safe_load((FOLDER / "pages.yaml").read_text("utf-8"))
     try:
