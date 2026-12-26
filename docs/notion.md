@@ -74,7 +74,9 @@ Official API only – no cookie/`token_v2` tools, no built-in export ZIP.
 - **Retrieve a page:** properties + metadata, no content. Property values are limited to 25 references (relation, people, rollup) → for more, Retrieve a page property returns the full list in pages (`start_cursor`/`has_more`).
 - **Retrieve a database:** title, description, icon, cover, URL, parent, `data_sources`.
 - **Button property:** always an empty object, without its actions. Only its name is available, in the schema.
+- **IDs of properties:** URL-encoded in the schema and in the rows (`%3DSII`), but not in a view (`=SII`).
 - **Views:** list views by `database_id` (returns only IDs), in the order of the tabs, then retrieve each view for `name`, `type`, `filter`, `sorts` (same format as in a query), `configuration` (incl. `properties[]` with `property_id`, `visible`, `width`…). Capability: read content.
+    - `configuration.properties` is absent as long as nobody changed the columns in Notion, e.g. in a view created by the API.
 - **List custom emojis:** name and image URL of each custom emoji of the workspace.
 
 
@@ -119,6 +121,11 @@ The source of page content: `GET /v1/pages/:page_id/markdown`. Content only – 
 - Headings: `#`…`####`; colored ones as tags `<h1>`–`<h4>`
 - Toggles: `<toggle>` tags, also in a list; the first line is the summary
 - Children of list items: indented by the width of the marker, i.e. 2 spaces for `- ` and 3 for `1. `. A paragraph in a list item is in a `<p>` tag.
+- Formats: `<b>`, `<i>`, `<s>`, `<u>`, never `**` or `_`. Line break: `<br />`.
+- Colored list items: `<ul>` or `<ol>` with `<li color="blue">`, and `<todo checked="true" color="blue">`. Uncolored ones are plain Markdown.
+- Quotes: `>`, or `<quote>` with a color or several blocks.
+- Paragraphs: `<p color="blue">` with a color, `<p />` if empty.
+- Linked database: `<database>` without title. Its `data-source-url` contains the ID of the original data source.
 - Inline code: `<code>…</code>`, not backticks. The code in it isn't escaped: it can contain what looks like a tag.
 - Child page: `<page url="https://...">Title</page>`
 - Database: `<database url="..." data-source-url="..." inline="false" …>Title</database>`

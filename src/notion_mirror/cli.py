@@ -5,7 +5,7 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from notion_mirror.export import read_notion
+from notion_mirror.export import RenderError, read_notion, render
 from notion_mirror.notion.client import FatalNotionError, NotionError
 from notion_mirror.notion.ids import parse_id
 from notion_mirror.settings import SettingsError, load_settings, load_token
@@ -30,7 +30,7 @@ def run(arguments: Sequence[str]) -> int:
         logging.getLogger("notion_mirror").setLevel(logging.INFO)
     try:
         return _update(options)
-    except (SettingsError, NotionError, FatalNotionError) as error:
+    except (SettingsError, NotionError, FatalNotionError, RenderError) as error:
         print(f"Error: {error}", file=sys.stderr)
     except KeyboardInterrupt:
         print("\nInterrupted", file=sys.stderr)
@@ -46,6 +46,11 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
     update = commands.add_parser("update", help="update the mirror (default command)")
     update.add_argument("-v", "--verbose", action="store_true", help="show each item and retry")
     update.add_argument(
+        "--render-only",
+        action="store_true",
+        help="write all files again from what was read before, without calling Notion",
+    )
+    update.add_argument(
         "pages",
         metavar="PAGE",
         nargs="*",
@@ -55,7 +60,10 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
     )
     if not arguments or arguments[0] not in (*COMMANDS, "-h", "--help"):
         arguments = [DEFAULT_COMMAND, *arguments]
-    return parser.parse_args(arguments)
+    options = parser.parse_args(arguments)
+    if options.render_only and options.pages:
+        update.error("--render-only renders everything: it can't be combined with PAGE")
+    return options
 
 
 def _page_id(value: str) -> str:
@@ -66,13 +74,17 @@ def _page_id(value: str) -> str:
 
 
 def _update(options: argparse.Namespace) -> int:
-    """Run the `update` command: read Notion, then print the summary."""
+    """Run the `update` command: read Notion, write the files, then print the summary."""
     settings = load_settings()
+    if options.render_only:
+        print(f"{render(settings)} files written")
+        return EXIT_OK
     excluded = set()
     for value in settings["exclude"]:
         if (item_id := parse_id(str(value))) is None:
             raise SettingsError(f"`exclude`: no Notion ID in “{value}”")
         excluded.add(item_id)
     summary = read_notion(settings, load_token(), excluded, options.pages)
+    render(settings)
     print(summary)
     return EXIT_ERRORS if summary.errors else EXIT_OK

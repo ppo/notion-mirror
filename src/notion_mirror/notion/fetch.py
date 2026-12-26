@@ -13,7 +13,7 @@ from notion_mirror.notion.ids import notion_url, parse_block_id, parse_id
 MAX_REFERENCES = 25
 MAX_FILTER_PROPERTIES = 100
 
-_CODE = re.compile(
+CODE = re.compile(
     r"^[ \t]*(?P<fence>`{3,})[^\n]*\n.*?^[ \t]*(?P=fence)`*[ \t]*$"
     r"|(?<!`)(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`)"
     r"|<code>.*?</code>",
@@ -21,7 +21,7 @@ _CODE = re.compile(
 )
 _CHILD = re.compile(r"(?<!\\)<(page|database)\b([^>]*)>")
 _UNKNOWN = re.compile(r"(?P<indent>^[ \t]*)?(?<!\\)<unknown\b(?P<attributes>[^>]*)>", re.MULTILINE)
-_ATTRIBUTE = re.compile(r'([\w-]+)="([^"]*)"')
+ATTRIBUTE = re.compile(r'([\w-]+)="([^"]*)"')
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def map_text(markdown: str, transform: Callable[[str], str]) -> str:
     """Apply a function to everything except code blocks and inline code."""
     parts = []
     position = 0
-    for code in _CODE.finditer(markdown):
+    for code in CODE.finditer(markdown):
         parts += [transform(markdown[position : code.start()]), code[0]]
         position = code.end()
     return "".join([*parts, transform(markdown[position:])])
@@ -50,7 +50,7 @@ def find_children(markdown: str) -> list[Child]:
     def collect(text: str) -> str:
         """Add the children found in a text. The text doesn't change."""
         for kind, attributes in _CHILD.findall(text):
-            if item_id := parse_id(_attributes(attributes).get("url", "")):
+            if item_id := parse_id(parse_attributes(attributes).get("url", "")):
                 children.append(Child(kind, item_id))
         return text
 
@@ -58,9 +58,9 @@ def find_children(markdown: str) -> list[Child]:
     return list(dict.fromkeys(children))
 
 
-def _attributes(text: str) -> dict[str, str]:
+def parse_attributes(text: str) -> dict[str, str]:
     """Return the attributes of a tag, by name."""
-    return {name: html.unescape(value) for name, value in _ATTRIBUTE.findall(text)}
+    return {name: html.unescape(value) for name, value in ATTRIBUTE.findall(text)}
 
 
 def read_markdown(client: NotionClient, page_id: str) -> str:
@@ -91,7 +91,7 @@ def _get_markdown(client: NotionClient, block_id: str) -> dict | None:
 
 def _unknown_id(attributes: str) -> str | None:
     """Return the block ID in the attributes of an `<unknown>` tag, or None."""
-    return parse_block_id(_attributes(attributes).get("url", ""))
+    return parse_block_id(parse_attributes(attributes).get("url", ""))
 
 
 def _fill_unknown_blocks(client: NotionClient, markdown: str, seen: set[str]) -> str:

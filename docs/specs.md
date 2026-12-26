@@ -169,7 +169,9 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 │   │   └── fetch.py            # page fetching, unknown-block resolution
 │   ├── render/                 # writing the output
 │   │   ├── naming.py           # file names
+│   │   ├── links.py            # paths of all items, links between them
 │   │   ├── markdown.py         # pages
+│   │   ├── convert.py          # Notion's Markdown to plain Markdown
 │   │   ├── properties.py       # property values
 │   │   └── databases.py        # TSV, YAML
 │   ├── repo/                   # managing the data repo
@@ -510,6 +512,7 @@ Content:
     - `fetch` format version. An entry with another version than the tool's counts as missing (see Format Versions).
     - page or row: metadata, properties, and the Markdown **after** unknown-block resolution
     - database: metadata, schema, first view, row order
+- `.raw/large-files.json`: the size of each file that's too large to download, by file ID. So `--render-only` can show it too.
 - Signed file URLs in it expire after ≈ 1 h. That's fine: files are downloaded while reading, and identified by the stable part of the URL.
 - Entries of deleted items are removed.
 - **On GitHub:** kept between runs with `actions/cache`.
@@ -560,7 +563,7 @@ One function `safe_filename(title) -> str`. Replacement lists and their defaults
 1. Normalization:
     - Unicode **NFC** normalization (macOS NFD pitfall).
     - Fullwidth forms (U+FF01-U+FF5E, e.g. `＂` `？` `：` `｜`) → their ASCII equivalents (NFKC on these characters only), so the next steps handle them.
-    - Control characters removed (incl. NUL).
+    - Line breaks and tabs → a space. Other control characters removed (incl. NUL).
     - Invisible format characters removed (Unicode category Cf: zero-width space, BOM, bidirectional marks…).
         - Except the zero-width joiner (U+200D), needed by emoji sequences like `👨‍👩‍👧`.
 2. Custom replacements (regex): `settings.naming.replacements`, in order.
@@ -593,15 +596,18 @@ One function `safe_filename(title) -> str`. Replacement lists and their defaults
 ## Links
 
 - All local links use **angle-bracket destinations**, relative to the linking file, without any encoding: `[Wiring](<Van Build/Wiring.md>)` (CommonMark; works in GitHub, VS Code, Obsidian). `<` `>` `?` `#` can't occur in names (sanitized).
-- Link labels: `\` `[` `]` escaped with `\`.
+- Titles in links and in the title heading: characters with a meaning in Markdown are escaped with `\`.
 - A target is local if it exists in the state file (anything exported, not only the current run's scope) or in this run's plan → relative link. Otherwise (never exported, not shared with the integration) → keep the Notion URL unchanged.
     - A Notion URL can contain the ID of the database or of its data source: both are looked up.
+    - A linked database leads to its original, by the ID of the data source in its tag.
+    - A tag with a label becomes a normal link to the Notion URL. A mention without label stays a tag.
 - Notion block anchors (`#<block-id>`) are dropped: they can't resolve locally (the Markdown has no block IDs to anchor to).
 - Conversions (local targets; path and title come from the target's state entry):
     - Child page `<page url="…">Title</page>` → `[Title](<…/Title.md>)`.
     - Database `<database …>Title</database>` → `[Title](<…/Title.tsv>)`.
     - Mentions of pages/databases `<mention url="…">Label</mention>` → `[Title](<…>)`.
-    - Plain Markdown links to `notion.so` / `notion.site` URLs containing a page ID → `[text](<…>)`.
+    - Plain Markdown links to a URL of Notion containing a page ID → `[text](<…>)`.
+        - Hosts: `notion.com`, `notion.so` and `notion.site`, with their subdomains. The API returns `app.notion.com`.
 - **Labels:**
     - Tags (`<page>`, `<database>`, `<mention>`): the target's current title, like in Notion.
     - Plain Markdown links: the text written by the user is kept, only the destination changes.
@@ -620,6 +626,7 @@ Front matter, then body.
 - `_notion` keys in this order: `id`, `url`, `created`, `updated`, `icon`, `cover`.
     - `template: true` comes last, only for database templates.
     - `icon`: emoji as-is; custom (uploaded) icon → downloaded to `files/`, relative path; external URL → kept. Omitted when none.
+        - Icon of Notion's own set: the API gives no image, only its name and color → `<name> (<color>)`.
     - `cover`: same rules. Omitted when none.
 - Dates: ISO 8601 UTC with `Z`, as strings.
 
@@ -641,9 +648,24 @@ Goal: plain Markdown wherever it doesn't lose information (primary objective: LL
 - **Toggle headings** → regular headings (toggle state dropped).
 - **Toggle lists** → regular bullet list items: summary = item text, children = nested content (indented under the item). They're often mixed with bullet items in Pascal's notes, so the result must be a single coherent list.
     - How the API writes them: see `notion.md` – Markdown Syntax.
+    - Tags between the items of a list have blank lines around them. They're removed, so that the list stays together.
+- **Colored list items** (`<ul>`, `<ol>`, `<todo>`) → regular list items.
+- **Quotes** with a color or several blocks (`<quote>`) → `>`.
+- **Paragraphs** (`<p>`) → regular paragraphs.
+    - An empty one (`<p />`) is only space: removed.
+    - One with nested blocks stays a tag, because Markdown has no equivalent.
+- **Text formats:** `<b>` → `**`, `<i>` → `_`, `<s>` → `~~`, `<code>` → backticks.
+    - The tag stays where the Markdown characters would have no effect, e.g. for an italic part of a word.
+    - `<u>` and `<br />` stay, because Markdown has no equivalent that works everywhere.
+- **Media:**
+    - `<image>` → `![caption](<…>)`. With a colored caption, the tag stays.
+    - `<pdf>`, `<file>`, `<audio>`, `<video>` → link with the caption, or the filename.
+    - `<bookmark>`, `<link-preview>` → link with the caption, or the URL.
+    - `<embed>` stays.
 - **Colors** must never be lost. When a converted block carries a color, keep it as inline `<span color="…">…</span>` around its text (e.g. `## <span color="red">Title</span>`, `- <span color="blue_bg">Item</span>`). Inline colors already in `<span>` stay as-is.
-- **Everything else** (callouts, columns, tables, equations, synced blocks…) stays as Notion-flavored Markdown.
-- **Approach:** line-based transformer – tracks code fences, indentation and open tags, converts only the constructs above and copies every other line unchanged. No full parse + re-serialization: no parser exists for Notion-flavored Markdown, and re-serializing would reformat everything.
+- **Everything else** (callouts, columns, styled tables, equations, synced blocks…) stays as Notion-flavored Markdown. What's inside these tags is converted.
+- **Code** never changes. Placeholders replace it during the conversion.
+- **Approach:** line-based transformer – tracks indentation and open tags, converts only the constructs above and copies every other line unchanged. No full parse + re-serialization: no parser exists for Notion-flavored Markdown, and re-serializing would reformat everything.
 - **Notion-hosted media/files** → see Files.
 - **Meeting notes:** exported as returned, without transcripts (Pascal doesn't use them); `include_transcript` stays `false`, the placeholder is kept as-is.
 - **Unknown blocks / truncation** (see `notion.md` – Markdown Endpoint) – resolve every `<unknown …/>` placeholder found in the Markdown, which is the source of truth (`unknown_block_ids` is capped at 100):
@@ -680,6 +702,10 @@ Kept deliberately simple: Pascal almost never uploads files to Notion (files liv
     - It's the same in every run, and wherever the same upload is used.
     - It changes when the file is replaced, even by a file with the same name.
 - Delete files no longer referenced by any exported item. Files have no page of their own in Notion, so there's nothing to confirm: the pages that used them are already up to date. Not when something couldn't be read, or with `PAGE`.
+- File that isn't in `files/` (too large, download failed) → link to the Notion page that contains it. The URL of the file itself expires after ≈ 1 h.
+    - The label is the caption, or else the filename. If the file is too large, its size follows: `[video.mp4 (456 MB)](<page URL>)`.
+    - An image becomes a normal link.
+    - In a “Files” property, there's only the page URL. For a row, it's the URL of the row.
 - Skip (with warning) files > `settings.files.max_size_mb` – checked with `Content-Length` before downloading (GitHub rejects files > 100 MiB, which would block every following push).
 
 
@@ -713,7 +739,7 @@ Property mapping (YAML; empty values → `null` / `[]`, keep keys present for st
 | number                             | number                                                                                    |
 | select, status                     | option name                                                                               |
 | multi_select                       | list of names                                                                             |
-| date                               | `start` (date or datetime); range → `{start, end}`                                        |
+| date                               | `start` (date or datetime, in its own time zone); range → `{start, end}`                  |
 | checkbox                           | bool                                                                                      |
 | url, email, phone_number           | string                                                                                    |
 | people, created_by, last_edited_by | list of names (fallback to user ID if name unavailable)                                   |
@@ -723,7 +749,10 @@ Property mapping (YAML; empty values → `null` / `[]`, keep keys present for st
 | rollup                             | computed value(s) (number, date, or list)                                                 |
 | unique_id                          | `PREFIX-123`                                                                              |
 | created_time, last_edited_time     | ISO datetime                                                                              |
-| verification, button, others       | sensible string or skip – log once per type, ask Pascal if unclear                        |
+| place                              | `{name, address, lat, lon}`, as Notion provides them (TSV: `name, address (lat, lon)`)    |
+| verification                       | state, and the name of the user who verified                                              |
+| button                             | left out, because the API gives no value – only in the schema of `<DB Name>.yaml`         |
+| others                             | JSON of the API's value – log once per type                                               |
 
 
 ### TSV

@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import httpx
 import pytest
 from conftest import make_id, short_id
 
+from notion_mirror.render.naming import Naming
 from notion_mirror.repo.files import (
     FILES_DIR,
     FileError,
@@ -9,7 +12,9 @@ from notion_mirror.repo.files import (
     file_identity,
     find_file_urls,
     is_hosted_by_notion,
+    local_files,
 )
+from notion_mirror.settings import load_settings
 
 SPACE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
 FILE = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
@@ -67,10 +72,15 @@ def test_find_file_urls():
     ]
 
 
+def new_store() -> FileStore:
+    """Return a file store with a limit of 1 MB, like a new run does."""
+    return FileStore(1, Naming(load_settings()["naming"]))
+
+
 @pytest.fixture
 def store() -> FileStore:
     """A file store with a limit of 1 MB."""
-    return FileStore(max_size_mb=1)
+    return new_store()
 
 
 def test_download_once(http, store):
@@ -78,7 +88,7 @@ def test_download_once(http, store):
     route = http.get(url__startswith=HOST).mock(return_value=httpx.Response(200, content=b"png"))
     store.download(f"{URL}?signature=1")
     store.download(f"{URL}?signature=2")
-    FileStore(max_size_mb=1).download(f"{URL}?signature=3")  # Next run.
+    new_store().download(f"{URL}?signature=3")  # Next run.
     assert route.call_count == 1
     assert "Authorization" not in route.calls.last.request.headers
     assert (FILES_DIR / f"My photo.{{{FILE_ID}}}.png").read_bytes() == b"png"
@@ -137,7 +147,7 @@ def test_same_name(http, store):
 def test_leftover_of_an_interrupted_run(store):
     """A half-written file is deleted when the next run starts."""
     (FILES_DIR / f".{FILE_ID}.tmp").write_bytes(b"half")
-    FileStore(max_size_mb=1)
+    new_store()
     assert list(FILES_DIR.iterdir()) == []
 
 
@@ -147,5 +157,15 @@ def test_too_large(http, store):
         return_value=httpx.Response(200, content=b"x" * (1024 * 1024 + 1))
     )
     store.download(URL)
-    assert store.too_large == ["My photo.png"]
+    assert store.too_large == {FILE_ID: 1024 * 1024 + 1}
     assert list(FILES_DIR.iterdir()) == []
+
+
+def test_new_name_after_a_change_in_the_settings(http, store):
+    """The file gets its new name, without another download."""
+    route = http.get(url__startswith=HOST).mock(return_value=httpx.Response(200, content=b"x"))
+    store.download(URL)
+    Path("settings.yaml").write_text("naming:\n  replacements:\n    - ['photo', 'picture']\n")
+    new_store().download(URL)
+    assert local_files() == {FILE_ID: f"My picture.{{{FILE_ID}}}.png"}
+    assert route.call_count == 1

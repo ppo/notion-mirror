@@ -1,0 +1,1098 @@
+═══ pages/Manual.md ═══
+---
+_notion:
+  id: 00000052000040008000000000000052
+  url: https://app.notion.com/p/Manual-00000052000040008000000000000052
+  created: '2026-12-25T22:01:00Z'
+  updated: '2026-12-25T23:26:00Z'
+title: Manual
+---
+
+# Manual
+
+---
+
+Test page of notion-mirror, created by a script. It contains all that must be done by hand.
+
+
+## 1. Before You Run the Tool
+
+Do this each time that the script ran.
+
+
+### Access
+
+Give the “Dev data repo” [connection access](https://app.notion.com/developers/connections/) to this page, if it doesn't have it yet.
+
+
+### Link Preview
+
+Copy the link of an issue: [Claude Code issues](https://github.com/anthropics/claude-code/issues)
+
+- [x] Paste it below, and choose the preview.
+
+[https://github.com/anthropics/claude-code/issues/120580](<https://github.com/anthropics/claude-code/issues/120580>)
+
+
+### Database
+
+- [x] Add a template with a line of text.
+- [x] Add a Button property.
+
+[Manual Database](<Manual/Manual Database.tsv>)
+
+---
+
+## 2. After You Ran the Tool
+
+Do this, then run the tool again and check `files/`.
+
+
+### Replaced Image
+
+- [ ] Replace this image by `kitchen-sink/files/replacement/image.png`. The old file must be gone.
+
+![](<../files/to-replace.{00000066000040008000000000000066}.png>)
+
+
+### Deleted Image
+
+- [ ] Delete this image. Its file must be gone.
+
+![](<../files/to-delete.{00000067000040008000000000000067}.png>)
+
+
+### Replaced Image That Other Pages Use
+
+- [ ] Replace this image by `kitchen-sink/files/replacement/image.png`, which has the same name. The old file must stay.
+
+![](<../files/image.{0000001f00004000800000000000001f}.png>)
+
+═══ pages/Manual/Manual Database.tsv ═══
+Name	_file	_id	_created	_updated
+Row	Manual Database/Row.md	00000038000040008000000000000038	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+
+═══ pages/Manual/Manual Database.yaml ═══
+_notion:
+  id: 00000004000040008000000000000004
+  data_source_id: 00000002000040008000000000000002
+  url: https://app.notion.com/p/00000004000040008000000000000004
+  created: '2026-12-25T23:01:29Z'
+  updated: '2026-12-25T23:25:49Z'
+title: Manual Database
+description: null
+schema:
+- name: Name
+  type: title
+- name: Button
+  type: button
+
+═══ pages/Manual/Manual Database/Manual Template.md ═══
+---
+_notion:
+  id: 00000001000040008000000000000001
+  url: https://app.notion.com/p/Manual-Template-00000001000040008000000000000001
+  created: '2026-12-25T23:25:00Z'
+  updated: '2026-12-25T23:25:00Z'
+  template: true
+Name: Manual Template
+---
+
+# Manual Template
+
+---
+
+Created manually.
+
+═══ pages/Manual/Manual Database/Row.md ═══
+---
+_notion:
+  id: 00000038000040008000000000000038
+  url: https://app.notion.com/p/Row-00000038000040008000000000000038
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+Name: Row
+---
+
+# Row
+
+---
+
+═══ pages/Shared.md ═══
+---
+_notion:
+  id: 00000007000040008000000000000007
+  url: https://app.notion.com/p/Shared-00000007000040008000000000000007
+  created: '2026-12-25T22:01:00Z'
+  updated: '2026-12-25T23:02:00Z'
+title: Shared
+---
+
+# Shared
+
+---
+
+Test page of notion-mirror, created by a script. Changes made by hand are lost when it runs again.
+
+[Titles](<Shared/Titles.md>)
+
+[Databases](<Shared/Databases.md>)
+
+[Text](<Shared/Text.md>)
+
+[Lists](<Shared/Lists.md>)
+
+[Blocks](<Shared/Blocks.md>)
+
+[Nested Pages](<Shared/Nested Pages.md>)
+
+═══ pages/Shared/Blocks.md ═══
+---
+_notion:
+  id: 00000047000040008000000000000047
+  url: https://app.notion.com/p/Blocks-00000047000040008000000000000047
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+title: Blocks
+---
+
+# Blocks
+
+---
+
+<table-of-contents color="gray" />
+
+
+## Callouts
+
+<callout icon="🙂" color="yellow_bg">
+Callout with an icon, a yellow background and a [link to a page](<Lists.md>)
+</callout>
+
+<callout icon="💡">
+Callout with more content
+
+- Bullet in a callout, with a mention: [Relations](<Databases/Relations.tsv>)
+
+Last paragraph in a callout
+</callout>
+
+
+## Quotes
+
+> Plain quote, with a mention of a page that isn't shared: <mention url="https://app.notion.com/p/0000004d00004000800000000000004d" />
+
+> <span color="purple_bg">Quote with a purple background</span>
+>
+> - Bullet in a quote
+
+
+## Columns
+
+<columns>
+<column ratio="30">
+Left column, with a [link to the parent page](<../Shared.md>)
+</column>
+<column ratio="70">
+Right column
+
+- Bullet in a column
+</column>
+</columns>
+
+
+## Divider
+
+---
+
+## Synced Blocks
+
+Reference to a block of another page:
+
+<synced-block-reference url="https://app.notion.com/p/00000047000040008000000000000047#0000004e00004000800000000000004e">
+Original of a synced block, with a reference in another page
+</synced-block-reference>
+
+Reference to a block of a page that isn't shared:
+
+<synced-block-reference url="https://app.notion.com/p/00000047000040008000000000000047#0000004f00004000800000000000004f" notice="This synced block references content from another page that hasn&#39;t been shared with this connection. To see this content, ask the page owner to share the source page with this integration, or copy the synced block content directly into this page."></synced-block-reference>
+
+
+## Bookmarks and Embed
+
+[Bookmark with a caption](<https://example.com/>)
+
+[https://example.org/](<https://example.org/>)
+
+<embed source="https://example.com/">
+Embed with a caption
+</embed>
+
+
+## Files
+
+![External image](https://placehold.co/600x400.png)
+
+Two uploaded images with the same name, and a PDF:
+
+![](<../../files/image.{0000001f00004000800000000000001f}.png>)
+
+![](<../../files/image.{00000042000040008000000000000042}.png>)
+
+[document.pdf](<../../files/document.{00000023000040008000000000000023}.pdf>)
+
+═══ pages/Shared/Databases.md ═══
+---
+_notion:
+  id: 00000006000040008000000000000006
+  url: https://app.notion.com/p/Databases-00000006000040008000000000000006
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:02:00Z'
+title: Databases
+---
+
+# Databases
+
+---
+
+[Property Types](<Databases/Property Types.tsv>)
+
+[Relations](<Databases/Relations.tsv>)
+
+[Property Types](<Databases/Property Types.tsv>)
+
+═══ pages/Shared/Databases/Property Types.tsv ═══
+_icon	Name	Place	Checkbox	Last Edited By	URL	Select	Email	Created By	Number	Created Time	Multi-Select	Phone	Text	Date	Status	Relation	Unique ID	Files	People	Formula	Last Edited Time	_file	_id	_created	_updated
+🙂	All Values	Name of a place (50.8466, 4.3528)	true	["Test Connection"]	https://example.com/	Option 1	name@example.com	["Test Connection"]	12.5	2026-12-25T23:01:00Z	["Option 1", "Option 2"]	+32 2 555 01 23	First line\nSecond line with a tab:\t, a backslash: \\ and "quotes"	2026-05-01T14:30:00+02:00	In progress	["Relations/1 Reference.md"]	ROW-1	["../../../files/image.{0000001f00004000800000000000001f}.png", "https://placehold.co/600x400.png"]		25	2026-12-25T23:01:00Z	Property Types/All Values.md	00000010000040008000000000000010	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+	Reference Target 26		false	["Test Connection"]				["Test Connection"]	1	2026-12-25T23:01:00Z					Not started	["Relations/26 References.md"]	ROW-29			2	2026-12-25T23:01:00Z	Property Types/Reference Target 26.md	0000001a00004000800000000000001a	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+	Reference Target 2		false	["Test Connection"]				["Test Connection"]	1	2026-12-25T23:01:00Z					Not started	["Relations/26 References.md"]	ROW-5			2	2026-12-25T23:01:00Z	Property Types/Reference Target 2.md	00000019000040008000000000000019	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+	Reference Target 1		false	["Test Connection"]				["Test Connection"]	1	2026-12-25T23:01:00Z					Not started	["Relations/26 References.md"]	ROW-4			2	2026-12-25T23:01:00Z	Property Types/Reference Target 1.md	00000018000040008000000000000018	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+../../../files/image.{0000001f00004000800000000000001f}.png	Other Values		false	["Test Connection"]		Option 2		["Test Connection"]	0	2026-12-25T23:01:00Z	["Option 1"]			2026-05-01, 2026-05-15	Done		ROW-2	["../../../files/document.{00000023000040008000000000000023}.pdf"]		0	2026-12-25T23:01:00Z	Property Types/Other Values.md	0000001d00004000800000000000001d	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+	No Values		false	["Test Connection"]				["Test Connection"]		2026-12-25T23:01:00Z					Not started		ROW-3			0	2026-12-25T23:01:00Z	Property Types/No Values.md	00000025000040008000000000000025	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+
+═══ pages/Shared/Databases/Property Types.yaml ═══
+_notion:
+  id: 0000000a00004000800000000000000a
+  data_source_id: 0000000b00004000800000000000000b
+  url: https://app.notion.com/p/0000000a00004000800000000000000a
+  created: '2026-12-25T23:01:40Z'
+  updated: '2026-12-25T23:01:58Z'
+  icon: 🙂
+title: Property Types
+description: One property of each type that the API can create.
+schema:
+- name: Name
+  type: title
+- name: Place
+  type: place
+- name: Checkbox
+  type: checkbox
+- name: Last Edited By
+  type: last_edited_by
+- name: URL
+  type: url
+- name: Select
+  type: select
+  options:
+  - Option 1
+  - Option 2
+- name: Email
+  type: email
+- name: Created By
+  type: created_by
+- name: Number
+  type: number
+- name: Created Time
+  type: created_time
+- name: Multi-Select
+  type: multi_select
+  options:
+  - Option 1
+  - Option 2
+- name: Phone
+  type: phone_number
+- name: Text
+  type: rich_text
+- name: Date
+  type: date
+- name: Status
+  type: status
+  options:
+  - Not started
+  - In progress
+  - Done
+- name: Relation
+  type: relation
+  relation: Relations.tsv
+- name: Unique ID
+  type: unique_id
+- name: Files
+  type: files
+- name: People
+  type: people
+- name: Formula
+  type: formula
+  formula: prop("Number") * 2
+- name: Last Edited Time
+  type: last_edited_time
+
+═══ pages/Shared/Databases/Property Types/All Values.md ═══
+---
+_notion:
+  id: 00000010000040008000000000000010
+  url: https://app.notion.com/p/All-Values-00000010000040008000000000000010
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+  icon: 🙂
+Name: All Values
+Place:
+  name: Name of a place
+  address: null
+  lat: 50.8466
+  lon: 4.3528
+Checkbox: true
+Last Edited By:
+- Test Connection
+URL: https://example.com/
+Select: Option 1
+Email: name@example.com
+Created By:
+- Test Connection
+Number: 12.5
+Created Time: '2026-12-25T23:01:00Z'
+Multi-Select:
+- Option 1
+- Option 2
+Phone: +32 2 555 01 23
+Text: "First line\nSecond line with a tab:\t, a backslash: \\ and \"quotes\""
+Date: '2026-05-01T14:30:00+02:00'
+Status: In progress
+Relation:
+- ../Relations/1 Reference.md
+Unique ID: ROW-1
+Files:
+- ../../../../files/image.{0000001f00004000800000000000001f}.png
+- https://placehold.co/600x400.png
+People: []
+Formula: 25
+Last Edited Time: '2026-12-25T23:01:00Z'
+---
+
+# All Values
+
+---
+
+Content of a row, with a [link to the page that contains the database](<../../Databases.md>)
+
+[Sub-Page of a Row](<All Values/Sub-Page of a Row.md>)
+
+═══ pages/Shared/Databases/Property Types/All Values/Sub-Page of a Row.md ═══
+---
+_notion:
+  id: 00000028000040008000000000000028
+  url: https://app.notion.com/p/Sub-Page-of-a-Row-00000028000040008000000000000028
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: Sub-Page of a Row
+---
+
+# Sub-Page of a Row
+
+---
+
+═══ pages/Shared/Databases/Property Types/No Values.md ═══
+---
+_notion:
+  id: 00000025000040008000000000000025
+  url: https://app.notion.com/p/No-Values-00000025000040008000000000000025
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+Name: No Values
+Place: null
+Checkbox: false
+Last Edited By:
+- Test Connection
+URL: null
+Select: null
+Email: null
+Created By:
+- Test Connection
+Number: null
+Created Time: '2026-12-25T23:01:00Z'
+Multi-Select: []
+Phone: null
+Text: null
+Date: null
+Status: Not started
+Relation: []
+Unique ID: ROW-3
+Files: []
+People: []
+Formula: 0
+Last Edited Time: '2026-12-25T23:01:00Z'
+---
+
+# No Values
+
+---
+
+═══ pages/Shared/Databases/Property Types/Other Values.md ═══
+---
+_notion:
+  id: 0000001d00004000800000000000001d
+  url: https://app.notion.com/p/Other-Values-0000001d00004000800000000000001d
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+  icon: ../../../../files/image.{0000001f00004000800000000000001f}.png
+Name: Other Values
+Place: null
+Checkbox: false
+Last Edited By:
+- Test Connection
+URL: null
+Select: Option 2
+Email: null
+Created By:
+- Test Connection
+Number: 0
+Created Time: '2026-12-25T23:01:00Z'
+Multi-Select:
+- Option 1
+Phone: null
+Text: null
+Date:
+  start: '2026-05-01'
+  end: '2026-05-15'
+Status: Done
+Relation: []
+Unique ID: ROW-2
+Files:
+- ../../../../files/document.{00000023000040008000000000000023}.pdf
+People: []
+Formula: 0
+Last Edited Time: '2026-12-25T23:01:00Z'
+---
+
+# Other Values
+
+---
+
+Mention of another row: [All Values](<All Values.md>)
+
+═══ pages/Shared/Databases/Property Types/Reference Target 1.md ═══
+---
+_notion:
+  id: 00000018000040008000000000000018
+  url: https://app.notion.com/p/Reference-Target-1-00000018000040008000000000000018
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+Name: Reference Target 1
+Place: null
+Checkbox: false
+Last Edited By:
+- Test Connection
+URL: null
+Select: null
+Email: null
+Created By:
+- Test Connection
+Number: 1
+Created Time: '2026-12-25T23:01:00Z'
+Multi-Select: []
+Phone: null
+Text: null
+Date: null
+Status: Not started
+Relation:
+- ../Relations/26 References.md
+Unique ID: ROW-4
+Files: []
+People: []
+Formula: 2
+Last Edited Time: '2026-12-25T23:01:00Z'
+---
+
+# Reference Target 1
+
+---
+
+═══ pages/Shared/Databases/Property Types/Reference Target 2.md ═══
+---
+_notion:
+  id: 00000019000040008000000000000019
+  url: https://app.notion.com/p/Reference-Target-2-00000019000040008000000000000019
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+Name: Reference Target 2
+Place: null
+Checkbox: false
+Last Edited By:
+- Test Connection
+URL: null
+Select: null
+Email: null
+Created By:
+- Test Connection
+Number: 1
+Created Time: '2026-12-25T23:01:00Z'
+Multi-Select: []
+Phone: null
+Text: null
+Date: null
+Status: Not started
+Relation:
+- ../Relations/26 References.md
+Unique ID: ROW-5
+Files: []
+People: []
+Formula: 2
+Last Edited Time: '2026-12-25T23:01:00Z'
+---
+
+# Reference Target 2
+
+---
+
+═══ pages/Shared/Databases/Property Types/Reference Target 26.md ═══
+---
+_notion:
+  id: 0000001a00004000800000000000001a
+  url: https://app.notion.com/p/Reference-Target-26-0000001a00004000800000000000001a
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+Name: Reference Target 26
+Place: null
+Checkbox: false
+Last Edited By:
+- Test Connection
+URL: null
+Select: null
+Email: null
+Created By:
+- Test Connection
+Number: 1
+Created Time: '2026-12-25T23:01:00Z'
+Multi-Select: []
+Phone: null
+Text: null
+Date: null
+Status: Not started
+Relation:
+- ../Relations/26 References.md
+Unique ID: ROW-29
+Files: []
+People: []
+Formula: 2
+Last Edited Time: '2026-12-25T23:01:00Z'
+---
+
+# Reference Target 26
+
+---
+
+═══ pages/Shared/Databases/Relations.tsv ═══
+Name	Relation	Rollup	_file	_id	_created	_updated
+1 Reference	["Property Types/All Values.md"]	12.5	Relations/1 Reference.md	0000000f00004000800000000000000f	2026-12-25T23:02:00Z	2026-12-25T23:02:00Z
+26 References	["Property Types/Reference Target 1.md", "Property Types/Reference Target 2.md", "Property Types/Reference Target 26.md", "https://www.notion.so/0000001b00004000800000000000001b"]	26	Relations/26 References.md	00000015000040008000000000000015	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+No Reference		0	Relations/No Reference.md	00000016000040008000000000000016	2026-12-25T23:02:00Z	2026-12-25T23:02:00Z
+
+═══ pages/Shared/Databases/Relations.yaml ═══
+_notion:
+  id: 0000000c00004000800000000000000c
+  data_source_id: 0000000d00004000800000000000000d
+  url: https://app.notion.com/p/0000000c00004000800000000000000c
+  created: '2026-12-25T23:01:58Z'
+  updated: '2026-12-25T23:01:58Z'
+title: Relations
+description: null
+schema:
+- name: Name
+  type: title
+- name: Relation
+  type: relation
+  relation: Property Types.tsv
+- name: Rollup
+  type: rollup
+  rollup:
+    relation: Relation
+    property: Number
+    function: sum
+
+═══ pages/Shared/Databases/Relations/1 Reference.md ═══
+---
+_notion:
+  id: 0000000f00004000800000000000000f
+  url: https://app.notion.com/p/1-Reference-0000000f00004000800000000000000f
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+Name: 1 Reference
+Relation:
+- ../Property Types/All Values.md
+Rollup: 12.5
+---
+
+# 1 Reference
+
+---
+
+═══ pages/Shared/Databases/Relations/26 References.md ═══
+---
+_notion:
+  id: 00000015000040008000000000000015
+  url: https://app.notion.com/p/26-References-00000015000040008000000000000015
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+Name: 26 References
+Relation:
+- ../Property Types/Reference Target 1.md
+- ../Property Types/Reference Target 2.md
+- ../Property Types/Reference Target 26.md
+- https://www.notion.so/0000001b00004000800000000000001b
+Rollup: 26
+---
+
+# 26 References
+
+---
+
+═══ pages/Shared/Databases/Relations/No Reference.md ═══
+---
+_notion:
+  id: 00000016000040008000000000000016
+  url: https://app.notion.com/p/No-Reference-00000016000040008000000000000016
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+Name: No Reference
+Relation: []
+Rollup: 0
+---
+
+# No Reference
+
+---
+
+═══ pages/Shared/Lists.md ═══
+---
+_notion:
+  id: 00000041000040008000000000000041
+  url: https://app.notion.com/p/Lists-00000041000040008000000000000041
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+  icon: ../../files/image.{0000001f00004000800000000000001f}.png
+  cover: ../../files/image.{00000042000040008000000000000042}.png
+title: Lists
+---
+
+# Lists
+
+---
+
+## Bullets
+
+- Bullet
+  - Level 2
+    - Level 3
+- [Link to a page](<Text.md>)
+- Pasted URL of a page: [https://app.notion.com/p/Text-00000044000040008000000000000044](<Text.md>)
+- Mention of a page: [Text](<Text.md>)
+
+
+## Numbers
+
+1. Number
+   1. Level 2
+      1. Level 3
+2. [Link to a database](<Databases/Property Types.tsv>)
+3. Pasted URL of a database: [https://app.notion.com/p/0000000a00004000800000000000000a](<Databases/Property Types.tsv>)
+4. Mention of a database: [Property Types](<Databases/Property Types.tsv>)
+
+
+## To-Dos
+
+- [ ] To do
+  - [ ] To do, level 2
+- [x] Done
+  - [x] Done, level 2
+- [ ] [Link to a row](<Databases/Property Types/All Values.md>)
+- [ ] Pasted URL of a row: [https://app.notion.com/p/All-Values-00000010000040008000000000000010](<Databases/Property Types/All Values.md>)
+- [ ] Mention of a row: [All Values](<Databases/Property Types/All Values.md>)
+
+
+## Toggles
+
+- Toggle
+
+  Paragraph in a toggle, with a [link to a block](<Text.md>)
+
+  - Bullet in a toggle
+  - Toggle in a toggle
+
+    Paragraph, level 2
+- Empty toggle
+
+
+## Mixed
+
+- Bullet
+  1. Number in a bullet
+     - [ ] To-do in a number
+       - Bullet in a to-do
+  - Toggle in a bullet
+    - Bullet in a toggle
+
+  Paragraph in a bullet
+- Bullet after the mix
+
+
+## Colors
+
+- <span color="red">Red bullet</span>
+  - Bullet in a red bullet
+- <span color="blue_bg">Bullet with a blue background</span>
+1. <span color="green">Green number</span>
+- [x] <span color="orange">Orange to-do</span>
+- <span color="purple_bg">Toggle with a purple background</span>
+
+  Paragraph in a colored toggle
+
+
+## Toggle Headings
+
+# Toggle heading 1
+
+Paragraph in a toggle heading
+
+
+## Toggle heading 2
+
+- Bullet in a toggle heading
+
+
+### <span color="brown">Brown toggle heading 3</span>
+
+═══ pages/Shared/Nested Pages.md ═══
+---
+_notion:
+  id: 00000033000040008000000000000033
+  url: https://app.notion.com/p/Nested-Pages-00000033000040008000000000000033
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+title: Nested Pages
+---
+
+# Nested Pages
+
+---
+
+<columns>
+<column>
+Column without a page, with a [link to a page](<Blocks.md>)
+</column>
+<column>
+[Page in a Column](<Nested Pages/Page in a Column.md>)
+</column>
+</columns>
+
+- Toggle that contains a page
+
+  [Page in a Toggle](<Nested Pages/Page in a Toggle.md>)
+
+═══ pages/Shared/Nested Pages/Page in a Column.md ═══
+---
+_notion:
+  id: 00000032000040008000000000000032
+  url: https://app.notion.com/p/Page-in-a-Column-00000032000040008000000000000032
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+title: Page in a Column
+---
+
+# Page in a Column
+
+---
+
+═══ pages/Shared/Nested Pages/Page in a Toggle.md ═══
+---
+_notion:
+  id: 00000048000040008000000000000048
+  url: https://app.notion.com/p/Page-in-a-Toggle-00000048000040008000000000000048
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+title: Page in a Toggle
+---
+
+# Page in a Toggle
+
+---
+
+═══ pages/Shared/Text.md ═══
+---
+_notion:
+  id: 00000044000040008000000000000044
+  url: https://app.notion.com/p/Text-00000044000040008000000000000044
+  created: '2026-12-25T23:02:00Z'
+  updated: '2026-12-25T23:02:00Z'
+  icon: 🙂
+  cover: https://placehold.co/1500x600.png
+title: Text
+---
+
+# Text
+
+---
+
+<synced-block url="https://app.notion.com/p/00000044000040008000000000000044#0000004e00004000800000000000004e">
+Original of a synced block, with a reference in another page
+</synced-block>
+
+
+# Heading 1
+
+Text with **bold**, _italic_, <u>underline</u> and ~~strikethrough~~.
+
+Text with _**bold italic**_ and `inline code`.
+
+First line<br />Second line of the same paragraph
+
+Escaped characters: \<page> \*not italic\* \[not a link\] # 1 \< 2 & 3 > 2
+
+
+## Heading 2
+
+### Heading 3
+
+#### Heading 4
+
+## Links
+
+[Link to a page](<Titles.md>) and [**bold link to a database**](<Databases/Property Types.tsv>)
+
+[Link to a row](<Databases/Property Types/All Values.md>) and [link to a page that isn't shared](https://app.notion.com/p/0000004d00004000800000000000004d)
+
+[External link](https://example.com/) and plain URL: [https://example.com/?a=1&b=2#part](https://example.com/?a=1&b=2#part)
+
+[External link with \[brackets\]](<https://example.com/page_(1)>)
+
+
+### Heading With a [Link to a Page](<Titles.md>)
+
+## Colors
+
+<span color="red">Red text</span> and <span color="yellow_bg">yellow background</span>
+
+**<span color="blue">Bold blue text</span>**
+
+[<span color="green">Green link to a page</span>](<Titles.md>)
+
+<span color="green">Green paragraph</span>
+
+<span color="purple_bg">Paragraph with a purple background</span>
+
+
+## <span color="orange">Orange Heading</span>
+
+## Code
+
+Inline code: `<page url="https://www.notion.so/00000000000000000000000000000000">Tag</page>`
+
+```html
+<page url="https://www.notion.so/00000000000000000000000000000000">Tag in a code block</page>
+<unknown url="https://www.notion.so/00000000000000000000000000000000" alt="bookmark"/>
+```
+
+````markdown
+```python
+print("Code block in a code block")
+```
+
+# Heading in a code block
+
+[Link in a code block](https://www.notion.so/00000000000000000000000000000000)
+````
+
+
+## Equations
+
+Inline equation: $a^2 + b^2 = c^2$
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4 a c}}{2 a}
+$$
+
+
+## Tables
+
+| Plain table | Column 2 |
+| --- | --- |
+| Link | [Link to a row](<Databases/Property Types/All Values.md>) |
+| Mention | [All Values](<Databases/Property Types/All Values.md>) |
+
+<table header-row="true" header-column="true">
+<colgroup>
+<col width="180" />
+<col width="240" color="gray_bg" />
+</colgroup>
+<tr>
+<td>
+Styled table
+</td>
+<td>
+Column with a gray background
+</td>
+</tr>
+<tr color="blue_bg">
+<td>
+Row with a blue background
+</td>
+<td>
+First line<br />Second line
+</td>
+</tr>
+</table>
+
+═══ pages/Shared/Titles.md ═══
+---
+_notion:
+  id: 0000002b00004000800000000000002b
+  url: https://app.notion.com/p/Titles-0000002b00004000800000000000002b
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: Titles
+---
+
+# Titles
+
+---
+
+[Same Title](<Titles/Same Title.{2}.md>)
+
+[Same Title](<Titles/Same Title.{1}.md>)
+
+[same title](<Titles/same title.md>)
+
+[File Extension.md](<Titles/File Extension_md.md>)
+
+[Reserved Characters / : ? # \<Tag>](<Titles/Reserved Characters - - “Tag”.md>)
+
+[“Curly” and "Straight" Quotes – Dash - Emojis 🙂 👨‍👩‍👧](<Titles/“Curly” and "Straight" Quotes - Dash - Emojis 🙂 👨‍👩‍👧.md>)
+
+[Title of more than one hundred characters, which is the maximum length of a file name in the default settings](<Titles/Title of more than one hundred characters, which is the maximum length of a file name in the default.md>)
+
+[Untitled](<Titles/Untitled.md>)
+
+═══ pages/Shared/Titles/File Extension_md.md ═══
+---
+_notion:
+  id: 0000003b00004000800000000000003b
+  url: https://app.notion.com/p/File-Extension-md-0000003b00004000800000000000003b
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: File Extension.md
+---
+
+# File Extension.md
+
+---
+
+═══ pages/Shared/Titles/Reserved Characters - - “Tag”.md ═══
+---
+_notion:
+  id: 0000003f00004000800000000000003f
+  url: https://app.notion.com/p/Reserved-Characters-Tag-0000003f00004000800000000000003f
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: 'Reserved Characters / : ? # <Tag>'
+---
+
+# Reserved Characters / : ? # \<Tag>
+
+---
+
+═══ pages/Shared/Titles/Same Title.{1}.md ═══
+---
+_notion:
+  id: 0000003d00004000800000000000003d
+  url: https://app.notion.com/p/Same-Title-0000003d00004000800000000000003d
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: Same Title
+---
+
+# Same Title
+
+---
+
+═══ pages/Shared/Titles/Same Title.{2}.md ═══
+---
+_notion:
+  id: 00000057000040008000000000000057
+  url: https://app.notion.com/p/Same-Title-00000057000040008000000000000057
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: Same Title
+---
+
+# Same Title
+
+---
+
+═══ pages/Shared/Titles/Title of more than one hundred characters, which is the maximum length of a file name in the default.md ═══
+---
+_notion:
+  id: 00000061000040008000000000000061
+  url: https://app.notion.com/p/Title-of-more-than-one-hundred-characters-which-is-the-maximum-length-of-a-file-name-in-the-default-00000061000040008000000000000061
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: Title of more than one hundred characters, which is the maximum length of a file name in the default settings
+---
+
+# Title of more than one hundred characters, which is the maximum length of a file name in the default settings
+
+---
+
+═══ pages/Shared/Titles/Untitled.md ═══
+---
+_notion:
+  id: 00000049000040008000000000000049
+  url: https://app.notion.com/p/00000049000040008000000000000049
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: null
+---
+
+# Untitled
+
+---
+
+═══ pages/Shared/Titles/same title.md ═══
+---
+_notion:
+  id: 00000036000040008000000000000036
+  url: https://app.notion.com/p/same-title-00000036000040008000000000000036
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: same title
+---
+
+# same title
+
+---
+
+═══ pages/Shared/Titles/“Curly” and "Straight" Quotes - Dash - Emojis 🙂 👨‍👩‍👧.md ═══
+---
+_notion:
+  id: 0000002a00004000800000000000002a
+  url: https://app.notion.com/p/Curly-and-Straight-Quotes-Dash-Emojis-0000002a00004000800000000000002a
+  created: '2026-12-25T23:01:00Z'
+  updated: '2026-12-25T23:01:00Z'
+title: “Curly” and "Straight" Quotes – Dash - Emojis 🙂 👨‍👩‍👧
+---
+
+# “Curly” and "Straight" Quotes – Dash - Emojis 🙂 👨‍👩‍👧
+
+---
+
+═══ emojis.tsv ═══
+name	file	id
+brand-linkedin	files/linkedin.{0000006b00004000800000000000006b}.svg	0000006a00004000800000000000006a
+brand-reddit	files/reddit.{0000006d00004000800000000000006d}.svg	0000006c00004000800000000000006c

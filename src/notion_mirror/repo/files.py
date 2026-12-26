@@ -12,11 +12,12 @@ from urllib.parse import unquote, urlsplit
 import httpx
 
 from notion_mirror.notion.fetch import map_text
+from notion_mirror.render.naming import Naming
 
 FILES_DIR = Path("files")
 ATTEMPTS = 3
 
-_URL = re.compile(r"""https://(?:[^\s"'<>()]|\([^\s"'<>()]*\))+""")
+URL = re.compile(r"""https://(?:[^\s"'<>()\[\]]|\([^\s"'<>()\[\]]*\))+""")
 # Exact hosts: the content of a page must not lead the tool to any other server.
 _FILES_HOST = re.compile(r"prod-files-secure\.s3\.[a-z0-9-]+\.amazonaws\.com")
 _S3_HOST = re.compile(r"s3[.-][a-z0-9-]+\.amazonaws\.com")
@@ -34,7 +35,10 @@ class FileError(Exception):
 
 def is_hosted_by_notion(url: str) -> bool:
     """Say if a URL points to a file hosted by Notion."""
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # Anything can look like a URL in a text.
+        return False
     host = parts.hostname or ""
     return parts.scheme == "https" and (
         host == "file.notion.so"
@@ -63,7 +67,7 @@ def find_file_urls(entry: dict[str, Any]) -> list[str]:
 
     def collect(text: str) -> str:
         """Add the URLs found in a text. The text doesn't change."""
-        urls.extend(html.unescape(url) for url in _URL.findall(text))
+        urls.extend(html.unescape(url) for url in URL.findall(text))
         return text
 
     map_text(entry.get("markdown", ""), collect)
@@ -82,19 +86,32 @@ def _urls_in_json(value: Any) -> Iterator[str]:
             yield from _urls_in_json(child)
 
 
+def local_files() -> dict[str, str]:
+    """Return the names of the files in `files/`, by identity."""
+    if not FILES_DIR.exists():
+        return {}
+    matches = [(_ID_IN_NAME.search(path.name), path.name) for path in FILES_DIR.iterdir()]
+    return {match[1]: name for match, name in matches if match}
+
+
+def file_name(url: str) -> str:
+    """Return the original name of a file: the end of its URL."""
+    return unquote(re.split(r"[?#]", url)[0]).rpartition("/")[2]
+
+
 class FileStore:
     """Downloaded files: `files/<name>.{<identity>}.<ext>`. Each one is downloaded once."""
 
-    def __init__(self, max_size_mb: float) -> None:
+    def __init__(self, max_size_mb: float, naming: Naming) -> None:
         """Find the files of earlier runs, and prepare the downloads of this one."""
         FILES_DIR.mkdir(exist_ok=True)
         for unfinished in FILES_DIR.glob(".*.tmp"):
             unfinished.unlink()
-        names = [_ID_IN_NAME.search(path.name) for path in FILES_DIR.iterdir()]
-        self._existing = {name[1] for name in names if name}
+        self._existing = local_files()
+        self._naming = naming
         self.used: set[str] = set()
         self.downloaded = 0
-        self.too_large: list[str] = []
+        self.too_large: dict[str, int] = {}  # Size in bytes, by identity.
         self._max_bytes = max_size_mb * 1024 * 1024
         self._lock = threading.Lock()
         # Not the Notion client: the token must not be sent to the file hosts.
@@ -102,37 +119,40 @@ class FileStore:
             timeout=60, follow_redirects=True, event_hooks={"request": [_check_host]}
         )
 
-    def download(self, url: str, identity: str | None = None) -> None:
+    def download(self, url: str) -> None:
         """Download a file, unless this run or an earlier one already did."""
-        identity = identity or file_identity(url)
+        identity = file_identity(url)
         with self._lock:
             if identity in self.used:
                 return
             self.used.add(identity)
-        if identity in self._existing:
+        name = file_name(url) or identity
+        final_name = self._naming.safe_file(name, identity)
+        if existing := self._existing.get(identity):
+            if existing != final_name:  # The settings have changed.
+                (FILES_DIR / existing).rename(FILES_DIR / final_name)
             return
-        name = Path(unquote(urlsplit(url).path)).name or identity
         for attempt in range(ATTEMPTS):
             try:
-                self._save(url, identity, name)
+                self._save(url, name, FILES_DIR / final_name)
                 return
             except httpx.TransportError as error:
                 if attempt == ATTEMPTS - 1:
                     raise FileError(f"“{name}”: {error!r}") from error
 
-    def _save(self, url: str, identity: str, name: str) -> None:
+    def _save(self, url: str, name: str, path: Path) -> None:
         """Write a file under its final name, or skip it if it's too large."""
         with self._http.stream("GET", url) as response:
             if not response.is_success:
                 raise FileError(f"“{name}”: {response.status_code} {response.reason_phrase}")
-            if int(response.headers.get("Content-Length", 0)) > self._max_bytes:
+            size = int(response.headers.get("Content-Length", 0))
+            if size > self._max_bytes:
                 log.warning("File skipped, too large: %s", name)
-                self.too_large.append(name)
+                self.too_large[file_identity(url)] = size
                 return
-            temp = FILES_DIR / f".{identity}.tmp"
+            temp = path.with_name(f".{file_identity(url)}.tmp")
             with temp.open("wb") as file:
                 for chunk in response.iter_bytes():
                     file.write(chunk)
-        original = Path(name)
-        temp.rename(FILES_DIR / f"{original.stem}.{{{identity}}}{original.suffix}")
+        temp.rename(path)
         self.downloaded += 1

@@ -68,6 +68,8 @@ class FakeNotion:
             "object": "page",
             "id": make_id(number),
             "parent": parent,
+            "url": url(number),
+            "created_time": "2026-12-24T09:00:00.000Z",
             "last_edited_time": "2026-12-24T10:00:00.000Z",
             "icon": None,
             "cover": None,
@@ -112,6 +114,9 @@ class FakeNotion:
             "id": make_id(number),
             "parent": parent,
             "title": rich_text(f"Database {number}"),
+            "url": url(number),
+            "created_time": "2026-12-24T09:00:00.000+00:00",
+            "last_edited_time": "2026-12-24T10:00:00.000+00:00",
             "data_sources": [{"id": source["id"], "name": "Source"}],
         }
         self.objects[f"/data_sources/{short_id(number + 1)}"] = source
@@ -151,6 +156,11 @@ class FakeNotion:
         if isinstance(response, httpx.Response):
             return response
         return httpx.Response(200, json=response) if response else httpx.Response(404, json={})
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add the option that accepts a new output (see `testing.md`)."""
+    parser.addoption("--update-golden", action="store_true", help="update the expected files")
 
 
 @pytest.fixture(autouse=True)

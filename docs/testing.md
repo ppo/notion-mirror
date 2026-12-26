@@ -26,6 +26,9 @@ A new data repo needs no test: `init` checks the token and the shared pages (see
 - **Git tests** on temporary repos: rebase in progress, detached HEAD, leftovers of an interrupted run, user's own commits and changes kept, push rejected then rebased, conflict → rebase aborted, no remote, empty `pages/` and `files/`, case-only rename.
 - **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, missing `gh`, wrong token, no shared page.
 - **Golden files:** rendering of the fixtures compared with committed expected outputs – any output change fails until the expected files are updated.
+    - `tests/golden/kitchen-sink.json`: raw entries of the Kitchen Sink, sanitized. Most of the 26 simple rows are left out.
+    - `tests/golden/kitchen-sink.txt`: all the files that they give, in one text.
+    - To accept a new output: `uv run pytest --update-golden`, then review the diff.
 - **Fixtures:** real API responses captured from the Kitchen Sink, sanitized.
 
 
