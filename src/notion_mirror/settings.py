@@ -1,6 +1,7 @@
 """Settings and secrets of the data repo."""
 
 import os
+import re
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -23,13 +24,41 @@ def load_settings() -> dict[str, Any]:
     """Return the default settings, overridden by the data repo's `settings.yaml`."""
     default_text = files("notion_mirror").joinpath("default-settings.yaml").read_text("utf-8")
     settings = _merge(yaml.safe_load(default_text), {})
+    default_replacements = settings["naming"]["replacements"]
     if SETTINGS_FILE.exists():
         try:
             overrides = yaml.safe_load(SETTINGS_FILE.read_text("utf-8")) or {}
         except yaml.YAMLError as error:
             raise SettingsError(f"{SETTINGS_FILE} isn't valid YAML: {error}") from error
         settings = _merge(settings, overrides)
+    naming = settings["naming"]
+    naming["replacements"] = _replacement_rules(naming["replacements"], default_replacements)
+    _check_reserved(naming["reserved"])
     return settings
+
+
+def _replacement_rules(rules: list, defaults: list) -> list[list[str]]:
+    """Return valid replacement rules, with the default ones in place of the item `defaults`."""
+    result = []
+    for rule in rules:
+        if rule == "defaults":
+            result += defaults
+            continue
+        try:
+            pattern, replacement = rule
+            # The empty alternative always matches, so that the replacement is checked too.
+            re.sub(f"{pattern}|", replacement, "")
+        except (TypeError, ValueError, re.error, IndexError) as error:
+            raise SettingsError(f"`naming.replacements`: invalid rule {rule}: {error}") from error
+        result.append(rule)
+    return result
+
+
+def _check_reserved(reserved: dict[str, str]) -> None:
+    """Refuse a replacement that contains a reserved character."""
+    for char, replacement in reserved.items():
+        if not isinstance(replacement, str) or set(replacement) & set(reserved):
+            raise SettingsError(f"`naming.reserved`: invalid replacement for `{char}`")
 
 
 def _merge(defaults: Any, overrides: Any, prefix: str = "") -> dict[str, Any]:

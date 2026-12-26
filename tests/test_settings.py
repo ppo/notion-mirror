@@ -58,3 +58,29 @@ def test_token(monkeypatch):
     assert load_token() == "from file"
     monkeypatch.setenv("NOTION_TOKEN", "from environment")
     assert load_token() == "from environment"
+
+
+def test_default_replacements_in_a_list():
+    """The item `defaults` adds the default rules at its place."""
+    defaults = load_settings()["naming"]["replacements"]
+    write_settings("naming:\n  replacements:\n    - ['a', 'b']\n    - defaults\n")
+    assert load_settings()["naming"]["replacements"] == [["a", "b"], *defaults]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "replacements: [['(', '']]",
+        "replacements: [['a', '\\1']]",
+        "replacements: ['a']",
+        "replacements: [['a']]",
+        "reserved: {'/': '|'}",
+        "reserved: {'/': }",
+        "reserved: {'!': ''}",
+    ],
+)
+def test_invalid_naming_rules(text):
+    """A rule that can't work is an error at the start, not in the middle of a run."""
+    write_settings(f"naming:\n  {text}\n")
+    with pytest.raises(SettingsError, match="naming"):
+        load_settings()
