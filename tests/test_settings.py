@@ -51,13 +51,13 @@ def test_invalid_settings(text, message):
 
 
 def test_token(monkeypatch):
-    """The environment wins over `.env`."""
+    """The `.env` of the data repo wins over the environment."""
     with pytest.raises(SettingsError, match="No Notion token"):
         load_token()
-    Path(".env").write_text("# NOTION_TOKEN=old\nOTHER=1\nexport NOTION_TOKEN='from file'\n")
-    assert load_token() == "from file"
     monkeypatch.setenv("NOTION_TOKEN", "from environment")
     assert load_token() == "from environment"
+    Path(".env").write_text("# NOTION_TOKEN=old\nOTHER=1\nexport NOTION_TOKEN='from file'\n")
+    assert load_token() == "from file"
 
 
 def test_default_replacements_in_a_list():

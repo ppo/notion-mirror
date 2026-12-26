@@ -81,8 +81,8 @@ def _merge(defaults: Any, overrides: Any, prefix: str = "") -> dict[str, Any]:
 
 
 def load_token() -> str:
-    """Return the Notion token from the environment, otherwise from `.env`."""
-    token = os.environ.get(TOKEN_NAME) or _read_env_file().get(TOKEN_NAME)
+    """Return the Notion token from `.env`, otherwise from the environment."""
+    token = _read_env_file().get(TOKEN_NAME) or os.environ.get(TOKEN_NAME)
     if not token:
         raise SettingsError(f"No Notion token: set `{TOKEN_NAME}` in `{ENV_FILE}`")
     return token
