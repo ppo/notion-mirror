@@ -16,6 +16,7 @@ from notion_mirror.notion.fetch import (
     find_children,
     read_markdown,
 )
+from notion_mirror.notion.icons import add_icon_links
 from notion_mirror.notion.ids import notion_url, parse_id
 from notion_mirror.repo.state import StateItem
 
@@ -279,7 +280,7 @@ class Walk:
                 complete_properties(self._client, page, source["properties"])
             if task.id in template_ids:
                 kind = "template"
-        markdown = read_markdown(self._client, task.id)
+        markdown = add_icon_links(self._client, task.id, read_markdown(self._client, task.id))
         entry = {
             "id": task.id,
             "kind": kind,

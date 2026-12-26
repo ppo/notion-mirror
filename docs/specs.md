@@ -167,7 +167,8 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 │   │   ├── client.py           # API client
 │   │   ├── ids.py              # IDs in URLs
 │   │   ├── tree.py             # enumeration, scope
-│   │   └── fetch.py            # page fetching, unknown-block resolution
+│   │   ├── fetch.py            # page fetching, unknown-block resolution
+│   │   └── icons.py            # uploaded icons of callouts
 │   ├── render/                 # writing the output
 │   │   ├── naming.py           # file names
 │   │   ├── links.py            # paths of all items, links between them
@@ -717,6 +718,7 @@ Kept deliberately simple: Pascal almost never uploads files to Notion (files liv
     - If the sanitized name changes (e.g. after a change in the settings), the file with the same ID is renamed.
 - Any `source`/URL on Notion's file hosts (S3 `prod-files-secure…`, `file.notion.so`, etc.) → download, replace by relative link (per Links), **no query string/signature**. External URLs untouched.
     - Hosts seen in a real workspace: `prod-files-secure.s3.us-west-2.amazonaws.com`, `s3-us-west-2.amazonaws.com`.
+- Uploaded icons of callouts: the Markdown has no usable link (see `notion.md` – Common Facts). Only for the pages that have one, read their blocks to find it.
 - Download while reading, right after the item's content. Signed URLs expire after ≈ 1 h, and reading everything can last longer.
 - **Identity** = the stable part of the Notion file URL (the file UUID in the path), never the signed query string. Same identity → don't re-download.
     - It's the same in every run, and wherever the same upload is used.

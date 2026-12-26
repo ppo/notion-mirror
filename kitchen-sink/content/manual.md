@@ -16,6 +16,14 @@ Copy the link of an issue: [Claude Code issues](https://github.com/anthropics/cl
 
 <p />
 
+### Callout Icon
+
+- [ ] Change the icon of this callout: upload `kitchen-sink/files/other/image.png`.
+
+<callout icon="🖼️">
+Callout with an uploaded icon
+</callout>
+
 ### Database
 
 - [ ]  Add a template with a line of text.

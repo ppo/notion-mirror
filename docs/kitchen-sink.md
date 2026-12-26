@@ -62,7 +62,7 @@ If the production connection has access to the root page, exclude this page: add
 
 The page “Manual” contains all that must be done by hand, with the instructions:
 
-- **Before a run of the tool:** add what the API can’t create, i.e. a link preview, a database template and a Button property.
+- **Before a run of the tool:** add what the API can’t create, i.e. a link preview, an uploaded icon of a callout, a database template and a Button property.
 - **After a run:** replace and delete images, to test what happens to the old files.
 
 Notion only offers link previews for some apps, like GitHub or Jira. Any other URL gives a bookmark or an embed, which the script creates in “Blocks”.

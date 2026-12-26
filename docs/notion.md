@@ -63,6 +63,11 @@ Official API only – no cookie/`token_v2` tools, no built-in export ZIP.
 - **Timestamps:** `last_edited_time` / `created_time` are rounded **down to the minute**. Each page has its own timestamp (editing a sub-page does not touch the parent).
 - **Properties:** since 2026-12-01, Search and Query a data source return **only the title** unless `filter_properties` is passed. `id`, `url`, `last_edited_time`, `parent` are unaffected.
 - **Files:** URLs of files hosted by Notion are signed and expire after ≈ 1 h. Custom emojis are an exception: their URLs aren't signed.
+- **Uploaded icons of callouts:** the Markdown has no usable link to them.
+    - Recent files: `icon="attachment:<file ID>:<filename>"`.
+    - Old files: a URL in `secure.notion-static.com` without signature, which returns 403.
+    - The callout's block has a signed URL (Retrieve block children). Checked with a recent file.
+    - The API can't create such an icon.
 - **Markdown is stable:** 120 pages read twice returned exactly the same text, except for the signatures of file URLs.
 
 
