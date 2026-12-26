@@ -13,6 +13,7 @@ MAX_BYTES_IN_FILES = 200
 
 _FULLWIDTH = re.compile(r"[\uff01-\uff5e]")
 _OUR_EXTENSION = re.compile(r"\.(md|tsv|yaml)$", re.IGNORECASE)
+_SUFFIX = re.compile(r"\.\{\d+\}$")
 _JOINER = "\u200d"  # In emoji sequences like 👨‍👩‍👧.
 
 
@@ -57,15 +58,38 @@ def _is_visible(char: str) -> bool:
     return char == _JOINER or unicodedata.category(char) not in ("Cc", "Cf")
 
 
-def unique_names(names: Iterable[str]) -> list[str]:
-    """Add a suffix to the names that siblings already have, whatever the case."""
-    taken: set[str] = set()
-    result = []
-    for name in names:
-        unique, number = name, 0
-        while unique.casefold() in taken:
-            number += 1
-            unique = f"{name}.{{{number}}}"
-        taken.add(unique.casefold())
-        result.append(unique)
+def unique_names(
+    names: Iterable[str], current: Iterable[str | None] = (), taken: set[str] | None = None
+) -> list[str]:
+    """Add a suffix to the names that siblings already have, whatever the case.
+
+    `current` contains the names from the last run. They have priority, so that a suffix never goes
+    to another item. `taken` contains the names that aren't free. The new ones are added to it.
+    """
+    taken = set() if taken is None else taken
+    names = list(names)
+    result: list[str | None] = [None] * len(names)
+    for index, (name, old) in enumerate(zip(names, current, strict=False)):
+        suffix = _suffix(name, old)
+        if suffix is not None and (name + suffix).casefold() not in taken:
+            result[index] = name + suffix
+            taken.add(result[index].casefold())
+    for index, name in enumerate(names):
+        if result[index] is None:
+            unique, number = name, 0
+            while unique.casefold() in taken:
+                number += 1
+                unique = f"{name}.{{{number}}}"
+            result[index] = unique
+            taken.add(unique.casefold())
     return result
+
+
+def _suffix(name: str, old: str | None) -> str | None:
+    """Return the suffix that a name had, or None if it was another name."""
+    if old is None:
+        return None
+    if old.casefold() == name.casefold():
+        return ""
+    match = _SUFFIX.search(old)
+    return match[0] if match and old[: match.start()].casefold() == name.casefold() else None

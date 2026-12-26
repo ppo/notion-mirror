@@ -12,6 +12,7 @@ from notion_mirror.notion.fetch import title_of
 from notion_mirror.notion.ids import parse_id
 from notion_mirror.render.naming import Naming, unique_names
 from notion_mirror.repo.files import FILES_DIR, file_identity, is_hosted_by_notion
+from notion_mirror.repo.state import StateItem
 
 PAGES_DIR = "pages"
 UNTITLED = "Untitled"
@@ -31,7 +32,13 @@ class Item:
     @property
     def file(self) -> str:
         """Return the path of the file that links to this item lead to."""
-        return self.path + (".tsv" if self.entry["kind"] == "database" else ".md")
+        return self.files[0]
+
+    @property
+    def files(self) -> tuple[str, ...]:
+        """Return the paths of all files of this item."""
+        extensions = (".tsv", ".yaml") if self.entry["kind"] == "database" else (".md",)
+        return tuple(self.path + extension for extension in extensions)
 
     @property
     def url(self) -> str:
@@ -48,16 +55,40 @@ class Mirror:
         naming: Naming,
         files: Mapping[str, str],
         large_files: Mapping[str, int] | None = None,
+        state: Mapping[str, StateItem] | None = None,
+        deleted: Iterable[str] = (),
+        ancestors: Iterable[dict[str, Any]] = (),
+        folders: Mapping[str, str] | None = None,
     ) -> None:
         """Compute the path of every item.
 
-        `files` contains the names in `files/`, `large_files` the sizes of the files that are too
-        large for it. Both are by identity.
+        - `entries`: items to render.
+        - `files`: names in `files/`, by identity.
+        - `large_files`: sizes of the files that are too large for `files/`, by identity.
+        - `state`: items of the last run. Those that are neither in `entries` nor in `deleted` are
+          kept: they stay where they are.
+        - `ancestors`: items that aren't in the mirror, but give the folders of others.
+        - `folders`: known folders of parents that aren't in the mirror, by ID.
         """
-        self.items = {item.entry["id"]: item for item in _place(entries, naming)}
+        state = state or {}
+        entries, ancestors, deleted = list(entries), list(ancestors), set(deleted)
+        removed = deleted.union(entry["id"] for entry in entries)
+        self.kept = {
+            item_id: Item({"id": item_id, "kind": item.type}, item.title, item.stem)
+            for item_id, item in state.items()
+            if item_id not in removed
+        }
+        outside = {entry["id"] for entry in ancestors}
+        placed = _place([*entries, *ancestors], naming, state, self.kept, folders or {})
+        self.items = {item.entry["id"]: item for item in placed if item.entry["id"] not in outside}
         self._files = files
         self._large_files = large_files or {}
-        self._databases: dict[str, Item] = {}  # The key of an item is its data source.
+        # Links can contain the ID of a database. But the key of an item is its data source.
+        self._databases: dict[str, Item] = {
+            state[item_id].database_id: item
+            for item_id, item in self.kept.items()
+            if state[item_id].database_id
+        }
         for item in self.items.values():
             if item.entry["kind"] == "database":
                 self._databases.setdefault(parse_id(item.entry["database"]["id"]), item)
@@ -67,7 +98,7 @@ class Mirror:
         if url.startswith("http") and not is_notion_page(url):
             return None
         item_id = parse_id(url)
-        return self.items.get(item_id) or self._databases.get(item_id)
+        return self.items.get(item_id) or self.kept.get(item_id) or self._databases.get(item_id)
 
     def local_file(self, url: str) -> str | None:
         """Return the path of a file hosted by Notion, or None if it wasn't downloaded."""
@@ -129,23 +160,51 @@ class Links:
         return posixpath.relpath(target, self._folder or ".")
 
 
-def _place(entries: Iterable[dict[str, Any]], naming: Naming) -> Iterator[Item]:
-    """Yield all items with their path, from the top down."""
+def _place(
+    entries: Iterable[dict[str, Any]],
+    naming: Naming,
+    state: Mapping[str, StateItem],
+    kept: Mapping[str, Item],
+    known_folders: Mapping[str, str],
+) -> Iterator[Item]:
+    """Yield all items with their path, from the top down. The paths of `kept` aren't free."""
+    known_folders = {**known_folders, **{item_id: item.path for item_id, item in kept.items()}}
     entries = {entry["id"]: entry for entry in entries}
+    taken: dict[str, set[str]] = defaultdict(set)  # Folder → names in it.
+    for item in kept.values():
+        folder, _, name = item.path.rpartition("/")
+        taken[folder.casefold()].add(name.casefold())
     children: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
     for entry in entries.values():
         parent = entry["parent_item"]
-        children[parent if parent in entries else None].append(entry)
+        children[parent if parent in entries or parent in known_folders else None].append(entry)
 
-    folders: list[tuple[str | None, str]] = [(None, PAGES_DIR)]
-    while folders:
+    folders = [
+        (None, PAGES_DIR),
+        *((id_, path) for id_, path in known_folders.items() if id_ not in entries),
+    ]
+    while folders or children:
+        if not folders:  # A loop: items moved during the reading. The next run gets it right.
+            folders.append((next(iter(children)), PAGES_DIR))
         parent, folder = folders.pop()
-        siblings = sorted(children[parent], key=_creation)
+        siblings = sorted(children.pop(parent, []), key=_creation)
         titles = [title_of(entry.get("database") or entry["page"]) for entry in siblings]
-        names = unique_names(naming.safe_filename(title) for title in titles)
+        names = unique_names(
+            (naming.safe_filename(title) for title in titles),
+            [_current_name(entry, state) for entry in siblings],
+            taken[folder.casefold()],
+        )
         for entry, title, name in zip(siblings, titles, names, strict=True):
             yield Item(entry, title, f"{folder}/{name}")
             folders.append((entry["id"], f"{folder}/{name}"))
+
+
+def _current_name(entry: dict[str, Any], state: Mapping[str, StateItem]) -> str | None:
+    """Return the name of an item in the last run, or None if it was elsewhere."""
+    item = state.get(entry["id"])
+    if item is None or item.parent != entry["parent_item"]:
+        return None
+    return posixpath.basename(item.stem)
 
 
 def _creation(entry: dict[str, Any]) -> tuple[str, str]:

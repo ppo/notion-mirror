@@ -43,6 +43,13 @@ def links() -> Links:
     return Links(mirror, "pages/Home.md", url(1))
 
 
+def test_loop_of_parents():
+    """Two pages that moved during the reading can contain each other. None is lost."""
+    entries = [page(1, "A", parent=2), page(2, "B", parent=1), page(3, "C", parent=1)]
+    mirror = Mirror(entries, Naming(load_settings()["naming"]), {})
+    assert {item.path for item in mirror.items.values()} == {"pages/A", "pages/A/B", "pages/A/C"}
+
+
 def lines(*text: str) -> str:
     """Return lines as one text."""
     return "\n".join(text)

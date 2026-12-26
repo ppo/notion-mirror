@@ -60,6 +60,21 @@ def test_safe_file(naming, original, expected):
     assert naming.safe_file(original, ID) == expected
 
 
+def test_names_of_the_last_run():
+    """An item keeps its suffix, unless its name changes. Then it gets the first free one."""
+    names = ["Ideas", "Ideas", "Ideas", "New", "Ideas.{5}"]
+    current = [None, "ideas.{2}", "Ideas", "Ideas.{3}", "Ideas.{5}"]
+    taken = {"new"}
+    assert unique_names(names, current, taken) == [
+        "Ideas.{1}",
+        "Ideas.{2}",
+        "Ideas",
+        "New.{1}",
+        "Ideas.{5}",
+    ]
+    assert "ideas.{1}" in taken
+
+
 def test_unique_names():
     """The first one keeps its name. The next ones get the first free number."""
     names = ["Ideas", "ideas", "Ideas.{2}", "IDEAS", "Other"]
