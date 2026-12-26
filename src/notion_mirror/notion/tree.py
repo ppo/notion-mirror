@@ -2,7 +2,7 @@
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -17,10 +17,19 @@ from notion_mirror.notion.fetch import (
     read_markdown,
 )
 from notion_mirror.notion.ids import notion_url, parse_id
+from notion_mirror.repo.state import StateItem
 
 WORKERS = 4
 
 DEFAULT_SORTS = [{"timestamp": "created_time", "direction": "ascending"}]
+
+# Type of a parent → API path to retrieve it.
+PARENT_PATHS = {
+    "page_id": "/pages",
+    "database_id": "/databases",
+    "data_source_id": "/data_sources",
+    "block_id": "/blocks",
+}
 
 log = logging.getLogger(__name__)
 
@@ -85,11 +94,72 @@ class Walk:
         self._run([_task_from_search(item) for item in found if self._is_missing(item)])
         self._fix_places()
 
-    def read_only(self, item_ids: Iterable[str]) -> None:
-        """Read only the given items and what's below them."""
+    def read_only(self, item_ids: Iterable[str], known: Container[str] = ()) -> None:
+        """Read only the given items and what's below them.
+
+        An item that isn't found is an error, unless it's `known`: then it was deleted.
+        """
         self._scoped = True
-        self._run([self._task_from_id(item_id) for item_id in item_ids])
+        tasks = []
+        for item_id in item_ids:
+            if task := self._task_from_id(item_id):
+                tasks.append(task)
+            elif item_id not in known:
+                raise FatalNotionError(f"{notion_url(item_id)} doesn't exist, or isn't shared")
+        self._run(tasks)
         self._fix_places()
+
+    def find_deleted(
+        self, item_ids: Iterable[str], known: Mapping[str, StateItem], limit: int | None = None
+    ) -> set[str]:
+        """Return which ones of the items that weren't found are really gone.
+
+        A page can move during the walk. So the others are read now, with what's below them.
+        Above the limit, the search stops: nothing will be deleted anyway.
+        """
+        deleted: set[str] = set()
+        # Parents first: reading one also finds what's below it.
+        for item_id in sorted(item_ids, key=lambda id_: (known[id_].path.count("/"), id_)):
+            if limit is not None and len(deleted) > limit:
+                break
+            if item_id in self.seen:
+                continue
+            item = known[item_id]
+            task_id = item.database_id or item_id
+            try:
+                is_gone = self._was_excluded(item_id, known) or not self._exists(item_id, item)
+            except NotionError as error:
+                self.errors.append(f"{item.type} {notion_url(task_id)}: {error}")
+                continue
+            if is_gone:
+                deleted.add(item_id)
+            else:
+                self._started.discard(task_id)
+                kind = "database" if item.database_id else "page"  # Finds out if it's a row.
+                self._run([Task(kind, task_id)])
+        self._fix_places()
+        return deleted
+
+    def ancestors(self, parents: Iterable[str | None], known: Container[str]) -> list[dict]:
+        """Return the items above the given parents, up to a known one or to the top.
+
+        Only what's needed to know their name. Items that aren't shared are left out.
+        """
+        result: dict[str, dict] = {}
+        pending = list(parents)
+        while pending:
+            item_id = pending.pop()
+            if item_id is None or item_id in known or item_id in self.seen or item_id in result:
+                continue
+            kind, item = "page", self._look_up("pages", item_id)
+            if item is None and (source := self._look_up("data_sources", item_id)):
+                kind = "database"
+                item = self._look_up("databases", parse_id(source["parent"]["database_id"]))
+            if item:
+                parent = self._parent_item(item["parent"])
+                result[item_id] = {"id": item_id, "kind": kind, "parent_item": parent, kind: item}
+                pending.append(parent)
+        return list(result.values())
 
     def _fix_places(self) -> None:
         """Find the real parent of the pages that several items lead to.
@@ -108,15 +178,15 @@ class Walk:
             return False
         return not self._is_excluded(item_id) and not self._is_below_excluded(item["parent"])
 
-    def _task_from_id(self, item_id: str) -> Task:
-        """Return the task for an ID, which can be of a page, database or data source."""
+    def _task_from_id(self, item_id: str) -> Task | None:
+        """Return the task for the ID of a page, database or data source. None if not found."""
         if self._look_up("pages", item_id):
             return Task("page", item_id)
         if self._look_up("databases", item_id):
             return Task("database", item_id)
         if source := self._look_up("data_sources", item_id):
             return _task_from_search(source)
-        raise FatalNotionError(f"{notion_url(item_id)} doesn't exist, or isn't shared")
+        return None
 
     def _look_up(self, endpoint: str, item_id: str) -> dict | None:
         """Return an object, or None if it doesn't exist or is of another type."""
@@ -344,6 +414,40 @@ class Walk:
         return not self._scoped and not self._is_below_excluded(
             {"type": "page_id", "page_id": parent}
         )
+
+    def _exists(self, item_id: str, item: StateItem) -> bool:
+        """Say if an item is still in Notion: shared, and not in the trash or the archive."""
+        paths = [f"/pages/{item_id}"]
+        if item.database_id:
+            paths = [f"/databases/{item.database_id}", f"/data_sources/{item_id}"]
+        data: dict = {}
+        for path in paths:
+            data = self._client.get(path) or {}
+            if not data or data.get("in_trash") or data.get("is_archived"):
+                return False
+        return not self._is_in_trash(data.get("database_parent") or data["parent"])
+
+    def _is_in_trash(self, parent: dict) -> bool:
+        """Say if a parent, or anything above it, is in the trash."""
+        while path := PARENT_PATHS.get(parent["type"]):
+            item_id = parse_id(parent[parent["type"]])
+            if item_id in self.seen:
+                return False
+            item = self._client.get(f"{path}/{item_id}")
+            if item is None:  # A page can be shared without its parent, but a block can't.
+                return parent["type"] == "block_id"
+            if item.get("in_trash"):
+                return True
+            parent = item.get("database_parent") or item["parent"]
+        return False
+
+    def _was_excluded(self, item_id: str, known: Mapping[str, StateItem]) -> bool:
+        """Say if an item of the last run, or anything above it, is excluded now."""
+        while item := known.get(item_id):
+            if self._is_excluded(item_id) or self._is_excluded(item.database_id):
+                return True
+            item_id = item.parent
+        return False
 
     def _is_excluded(self, item_id: str | None) -> bool:
         """Say if an item itself is excluded."""

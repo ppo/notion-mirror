@@ -140,6 +140,10 @@ class FileStore:
                 if attempt == ATTEMPTS - 1:
                     raise FileError(f"“{name}”: {error!r}") from error
 
+    def unused(self) -> list[str]:
+        """Return the names of the files in `files/` that this run didn't use."""
+        return [name for identity, name in local_files().items() if identity not in self.used]
+
     def _save(self, url: str, name: str, path: Path) -> None:
         """Write a file under its final name, or skip it if it's too large."""
         with self._http.stream("GET", url) as response:

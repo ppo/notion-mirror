@@ -53,6 +53,7 @@ def test_deleted_items_are_removed(workspace):
     """The entry of a page that's gone from Notion is deleted."""
     run([])
     workspace.page(1, WORKSPACE, "")
+    del workspace.objects[f"/pages/{short_id(2)}"]
     run(["update"])
     assert RawCache().ids() == {short_id(1)}
 

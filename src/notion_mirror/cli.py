@@ -5,16 +5,30 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from notion_mirror.export import RenderError, read_notion, render
+from notion_mirror.export import Options, RenderError, update
 from notion_mirror.notion.client import FatalNotionError, NotionError
 from notion_mirror.notion.ids import parse_id
-from notion_mirror.settings import SettingsError, load_settings, load_token
+from notion_mirror.repo.cache import LockError
+from notion_mirror.repo.git import GitError
+from notion_mirror.repo.state import StateError
+from notion_mirror.settings import SettingsError
 
 COMMANDS = ("update",)
 DEFAULT_COMMAND = "update"
 
 EXIT_OK = 0
 EXIT_ERRORS = 1
+
+# Errors with a clear message for the user. Any other one is a bug.
+EXPECTED_ERRORS = (
+    FatalNotionError,
+    GitError,
+    LockError,
+    NotionError,
+    RenderError,
+    SettingsError,
+    StateError,
+)
 
 
 def main() -> None:
@@ -30,7 +44,7 @@ def run(arguments: Sequence[str]) -> int:
         logging.getLogger("notion_mirror").setLevel(logging.INFO)
     try:
         return _update(options)
-    except (SettingsError, NotionError, FatalNotionError, RenderError) as error:
+    except EXPECTED_ERRORS as error:
         print(f"Error: {error}", file=sys.stderr)
     except KeyboardInterrupt:
         print("\nInterrupted", file=sys.stderr)
@@ -46,9 +60,19 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
     update = commands.add_parser("update", help="update the mirror (default command)")
     update.add_argument("-v", "--verbose", action="store_true", help="show each item and retry")
     update.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="read Notion and show what would change, without changing the mirror",
+    )
+    update.add_argument(
         "--render-only",
         action="store_true",
-        help="write all files again from what was read before, without calling Notion",
+        help="write the files again from what was read before, without calling Notion",
+    )
+    update.add_argument(
+        "--force-delete",
+        action="store_true",
+        help="delete also when more items are gone than `deletion.max_items`",
     )
     update.add_argument(
         "pages",
@@ -61,8 +85,8 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
     if not arguments or arguments[0] not in (*COMMANDS, "-h", "--help"):
         arguments = [DEFAULT_COMMAND, *arguments]
     options = parser.parse_args(arguments)
-    if options.render_only and options.pages:
-        update.error("--render-only renders everything: it can't be combined with PAGE")
+    if options.render_only and options.force_delete:
+        update.error("--render-only can't be combined with --force-delete: it deletes nothing")
     return options
 
 
@@ -73,18 +97,19 @@ def _page_id(value: str) -> str:
     raise argparse.ArgumentTypeError(f"no Notion ID in “{value}”")
 
 
-def _update(options: argparse.Namespace) -> int:
-    """Run the `update` command: read Notion, write the files, then print the summary."""
-    settings = load_settings()
-    if options.render_only:
-        print(f"{render(settings)} files written")
-        return EXIT_OK
-    excluded = set()
-    for value in settings["exclude"]:
-        if (item_id := parse_id(str(value))) is None:
-            raise SettingsError(f"`exclude`: no Notion ID in “{value}”")
-        excluded.add(item_id)
-    summary = read_notion(settings, load_token(), excluded, options.pages)
-    render(settings)
+def _update(arguments: argparse.Namespace) -> int:
+    """Run the `update` command, then print the summary."""
+    options = Options(
+        pages=arguments.pages,
+        dry_run=arguments.dry_run,
+        render_only=arguments.render_only,
+        force_delete=arguments.force_delete,
+    )
+    summary = update(options)
+    if options.dry_run:
+        for name, paths in summary.changes.by_name().items():
+            for path in paths:
+                print(f"{name.capitalize() + ':':10}{path}")
+        print("Dry run: nothing changed\n")
     print(summary)
-    return EXIT_ERRORS if summary.errors else EXIT_OK
+    return EXIT_ERRORS if summary.reading.errors else EXIT_OK

@@ -30,8 +30,9 @@ Specs from a design discussion with Pascal. Everything here is validated unless 
     - [Cost](#cost)
 - [Updating the Mirror](#updating-the-mirror)
     - [Deletions](#deletions)
+    - [Unknown Files](#unknown-files)
 - [Run Lifecycle](#run-lifecycle)
-    - [Unfinished Runs](#unfinished-runs)
+    - [Interrupted Runs](#interrupted-runs)
 - [Git Integration](#git-integration)
 - [Raw Content](#raw-content)
 - [Output Layout](#output-layout)
@@ -157,7 +158,7 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 ├── uv.lock
 ├── README.md
 ├── docs/
-├── kitchen-sink/               # test content for Notion, and its script (see kitchen-sink.md)
+├── kitchen-sink/               # test content for Notion, and its scripts (see kitchen-sink.md)
 ├── src/notion_mirror/
 │   ├── cli.py                  # entry point
 │   ├── export.py               # orchestration
@@ -180,7 +181,8 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 │   │   ├── state.py            # state, checkpoints
 │   │   ├── migrations.py       # state migrations
 │   │   ├── cache.py            # raw cache
-│   │   └── files.py            # Notion-hosted files
+│   │   ├── files.py            # Notion-hosted files
+│   │   └── quarantine.py       # unknown files
 │   ├── runners/                # where the tool runs (see Runner Adapters)
 │   │   ├── github.py
 │   │   └── local.py
@@ -213,7 +215,8 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 ├── emojis.tsv                        # custom emojis, see Custom Emojis
 ├── schedule/                         # only with the `local` runner: cron or launchd file
 ├── pages/                            # export output
-└── files/                            # Notion-hosted files
+├── files/                            # Notion-hosted files
+└── quarantine/                       # only if needed, see Unknown Files
 ```
 
 - `pages/` and `files/` always exist and always contain a `.gitkeep`. So Git never fails on a missing or empty folder.
@@ -249,7 +252,7 @@ No separate test: `init` checks the token and the shared pages. If the result is
 Steps:
 
 1. Check the required programs: `git`, and `gh` (logged in) for `github`. If one is missing, explain how to install it, and stop.
-2. Get the token: `NOTION_TOKEN` from the environment. If absent, ask for it (hidden input).
+2. Get the token (see Tool Installation – Token). If absent, ask for it (hidden input).
 3. Check the token: list the top-level pages that the integration sees, and ask for confirmation. This finds the most likely mistake: a page that isn't shared.
 4. Run `git init`.
 5. Create the files from the templates, and `pages/` and `files/`.
@@ -287,7 +290,8 @@ The data repo is a small Python project, managed by [uv](https://docs.astral.sh/
 - **Run:** `uv run notion-mirror …` in the data repo. The rest of this document writes just `notion-mirror`.
 - **Source:** [PyPI](https://pypi.org/). Before the first public release: the tool's Git repo, at a release tag.
 - **Upgrade:** `uv lock --upgrade-package notion-mirror`, commit, push. Dependabot (`uv` ecosystem) can propose it as a PR. Format Versions handles the consequences.
-- **Token:** `NOTION_TOKEN` from the environment. If absent, the CLI reads `.env` in the current directory.
+- **Token:** `NOTION_TOKEN` from `.env` in the current directory. If absent, from the environment.
+    - `.env` comes first, because it belongs to this data repo. A variable of the shell is the same everywhere, so it could mirror the wrong content.
     - Minimal built-in `KEY=VALUE` parser, no dependency.
 - **Development:** see `testing.md`.
 
@@ -296,7 +300,7 @@ The data repo is a small Python project, managed by [uv](https://docs.astral.sh/
 
 ```
 notion-mirror init [--runner github|local]
-notion-mirror [update] [--dry-run] [--render-only] [--max-duration MIN] [--force-delete] [--verbose] [PAGE ...]
+notion-mirror [update] [--dry-run] [--render-only] [--force-delete] [--verbose] [PAGE ...]
 notion-mirror status
 notion-mirror cron
 notion-mirror wipe
@@ -310,20 +314,21 @@ Commands – all run in the data repo root (see Execution for where they're exec
 - `cron`: GitHub runs of the workflow – in progress or queued (with start time), last run (end time, result), next scheduled runs. For scripting: exit `0` no run in progress, `4` run queued or in progress, `1` check impossible (the runner isn't `github`, `gh` missing or not logged in, offline).
 - `wipe`: back to the initial state. The next `update` exports everything again.
     1. Ask for confirmation, before forwarding. Inside Actions, don't ask.
-    2. Delete the content of `pages/`, `files/` and `.raw/`, `emojis.tsv` and `.state.json`.
+    2. Delete the content of `pages/`, `files/` and `.raw/`, `emojis.tsv` and `.state.json`. But not `quarantine/`.
     3. Commit and push, like a run.
 
 Options of `update`:
 
 - `PAGE` (positional, 0-n): page ID (with or without dashes) or full Notion URL (extract the 32-hex ID). None = everything shared with the integration.
-- `--dry-run`: read Notion, then print the plan (added/updated/moved/deleted). Change nothing in the mirror, and download no files.
+- `--dry-run`: read Notion, then print the plan (added/updated/moved/deleted). Change nothing in the mirror, and download no files. The next run reads everything again.
 - `--render-only`: re-render everything in scope from the raw cache + state, **no API calls** (e.g. after a converter change). Missing cache entries are reported, not fetched. An entry whose `last_edited_time` is older than in the state counts as missing: another machine has exported a newer version. Same for files not downloaded yet (e.g. after raising `settings.files.max_size_mb`): their cached links have expired, so they're reported, not downloaded.
-- `--max-duration MIN`: time budget in minutes (default: the `NOTION_MIRROR_MAX_DURATION` environment variable, set by the GitHub action; otherwise unlimited) – see Run Lifecycle.
+    - After an interrupted run, `.raw/` contains old and new content. The tool renders both, with a warning. The next run corrects it.
+    - It deletes nothing: neither items nor files.
 - `--force-delete`: bypass the mass-delete guard (see Updating the Mirror – Deletions).
 - `--verbose` (`-v`): verbose logging.
-- `--render-only` makes no API calls, so it can't be combined with `--force-delete` or `--max-duration` (usage error). All other combinations are valid.
+- `--render-only` deletes nothing, so it can't be combined with `--force-delete` (usage error). All other combinations are valid.
 - Paths are fixed, relative to the current directory (= data repo root): `pages/`, `files/`, `.state.json`, `.raw/`.
-- Exit codes (`update`): `0` success; `1` errors (fatal, or some pages failed – successful pages are still written); `2` usage error; `3` unfinished run (time budget reached, no errors) – `pages/` hasn't changed.
+- Exit codes (`update`): `0` success; `1` errors (fatal, or some pages failed – successful pages are still written); `2` usage error.
 - End-of-run summary: counts of added/updated/moved/deleted pages, files, API calls, duration. Also written to `$GITHUB_STEP_SUMMARY` when present.
 
 
@@ -337,7 +342,6 @@ Options of `update`:
 - **Updates:**
     - Last change: last commit of the tool (a run that changes nothing makes no commit).
     - Last run and next run: from `cron`, only with the `github` runner.
-    - Unfinished run, if any (see Run Lifecycle).
     - Schedule (from the workflow's `schedule` – see below).
 - **Stats:** X pages, X databases, X files (rows not shown).
 - **Tool:** installed release vs the release of the last run, settings that differ from the defaults.
@@ -394,7 +398,7 @@ Details:
 - No `PAGE`: everything shared with the integration.
 - With `PAGE`: only these pages and what's below them.
     - Nothing outside the scope is written, moved or deleted.
-    - An item's path is always its full path in the tree. If a parent isn't in the state, it's retrieved.
+    - An item's path is always its full path in the tree. If a parent isn't in the state, it's retrieved. It gives its name to the folder, but its own file isn't written.
 - `settings.exclude` always wins: an excluded item isn't read, and neither is anything below it.
 
 
@@ -427,25 +431,41 @@ An item in the state and in scope that the run didn't find is deleted, after the
 
 1. **Complete reading:** if anything couldn't be read, delete nothing in this run.
 2. **Confirmation:** retrieve each missing item. A page can move while the tool reads.
-    - It returns 404 or is in the trash: delete its files, and remove it from the state.
-    - It still exists: read it, and keep it.
+    - It returns 404, or it's in the trash or the archive: delete its files, and remove it from the state.
+    - Something above it is in the trash: same.
+    - It still exists: read it, with everything below it, and keep it.
+    - It's excluded now: delete it without retrieving it.
 3. **Mass-delete guard:** if more than `settings.deletion.max_items` items would be deleted, delete none, but do everything else.
     - Typical cause: the integration was disconnected from a top-level page.
     - The run ends with an error, so you get a notification. The next run checks again.
+    - The confirmation stops as soon as the limit is exceeded, because nothing will be deleted anyway.
     - Confirm with `--force-delete`.
+
+
+### Unknown Files
+
+The data repo is a replica of Notion: nobody else writes in `pages/` and `files/`. But if someone does it by mistake, the tool must not destroy their work.
+
+- **Unknown file:** a file in `pages/` that isn't in the state, or a file in `files/` without the ID that the tool gives.
+    - Hidden files (e.g. `.DS_Store`) don't count.
+- Each run moves the unknown files to `quarantine/`, where they keep their path: `quarantine/pages/todo.md`.
+    - If the name exists there already, the file gets a suffix (see Naming – Collisions).
+- The run isn't blocked, and its exit code doesn't change. The summary lists the files, and the commit message gives their number.
+- `quarantine/` is committed. Otherwise, a run on GitHub would lose the files.
+- The folder only exists if there was an unknown file. The tool never deletes anything in it.
 
 
 ## Run Lifecycle
 
 **Order of work:**
 
-1. Take the lock. Check Git, then pull.
+1. Check Git, take the lock, then pull.
 2. **Read** Notion into `.raw/` (see Reading Notion). Download new Notion-hosted files to `files/`.
 3. **Plan:** compute the final path of every item, and what to add, update, move and delete.
-4. **Delete** the files of deleted items, and the old files of moved ones.
-5. **Render** all items in scope, from `.raw/` and the plan.
-6. Clean up: empty folders (except `pages/` and `files/`), files that no item uses anymore.
-7. Save the state.
+4. **Render** all items in scope, in memory, from `.raw/` and the plan.
+5. Move unknown files to `quarantine/`. **Delete** the files of deleted items, the old files of moved ones, and the folders that are empty then.
+6. Save the state.
+7. **Write** the files whose content changed. Delete what no item uses anymore in `files/`.
 8. Commit and push.
 
 Rules:
@@ -457,34 +477,35 @@ Rules:
     - The operating system releases the lock when the process ends, also after a crash.
 - **Moves are not file moves:** old files are deleted, new ones rendered. All deletions come before any writing, so swapped names (`A` → `B`, `B` → `A`) can't overwrite each other. Git detects renames by content: the history is the same.
 - **Item that can't be read** (error after all retries): its files stay as they are, and nothing is deleted in this run. The run ends with exit `1`.
-- **State:** saved atomically (temp file + `os.replace`). Processing an item twice gives the same result, so an interruption during steps 4-7 is repaired by the next run.
+    - A row also keeps its line in the TSV.
+- **State:** saved atomically (temp file + `os.replace`), after the deletions and before the new files. So after an interruption at any point, it contains every file that the tool wrote.
+- **Interruption during steps 5-7:** the next run repairs it, because it compares what it renders with the files, not with the state.
 
 
-### Unfinished Runs
+### Interrupted Runs
 
-Reading takes most of the time. So an interruption (time budget, crash, Ctrl-C) doesn't lose what's already read:
+After an interruption while reading (crash, Ctrl-C, no network), the next run starts again and reads everything.
 
-- `.raw/.run.json` contains the start time and the scope of the run. It's deleted at the end of a successful run.
-- If the file exists when a run of everything starts, that run continues the previous one: it doesn't read again the items read since that start time.
-    - After more than 24 h, it starts again from zero: the content would be too old.
-    - An item with a file that's missing in `files/` is read again, because its saved link has expired. This happens on GitHub, where an unfinished run only keeps `.raw/`.
-- Interrupted `PAGE` runs aren't continued: they're short.
-- **Time budget** (`--max-duration`): finish the current item, stop reading, exit `3`. The next run continues.
-- **On GitHub:** the action's budget (100 min) is below the job's timeout (120 min), so there's always time to save `.raw/`. An unfinished run isn't a failure.
+- It doesn't continue the previous run. What that one read is old, so it must be read again anyway to be exact.
+- Nothing is lost: `pages/` hasn't changed.
 
 
 ## Git Integration
 
 Same code path on a machine and on GitHub (`git.py`, via the `git` CLI). Skipped entirely on `--dry-run`. A data repo is always a Git repo.
 
-**Tool files** = `pages/`, `files/`, `emojis.tsv`, `.state.json`: written only by the tool, one run at a time (see Execution). The user's own files and commits are never touched.
+**Tool files** = `pages/`, `files/`, `quarantine/`, `emojis.tsv`, `.state.json`: written only by the tool, one run at a time (see Execution). The user's own files and commits are never touched.
 
 - **Before the run:**
     - Refuse (exit `1`, clear message) if the current directory isn't the root of a Git repo, a merge, rebase or cherry-pick is in progress, or HEAD is detached.
     - `git pull --rebase --autostash` – on GitHub too: a run that waited behind another one starts from the commit of when it was triggered, not from the latest.
     - Leftovers of an interrupted run (uncommitted tool files, unpushed commit) are kept: the run brings everything to the right state.
-- **After the run:** if tool files changed → `git add -A`, then `git commit --` with only the tool paths, even if other changes are staged. Then push.
-    - Case-only rename (`ideas` → `Ideas`): `git rm --cached` the old path first – otherwise Git on macOS ignores the change, and links break on GitHub.
+- **After the run:** if tool files changed → commit only them, even if other changes are staged. Then push.
+    - The commit is prepared in a separate index (`GIT_INDEX_FILE`), so what the user staged stays staged.
+    - Paths that don't exist anymore are removed from the index first, compared with the real case of the names on the disk. Otherwise Git on macOS ignores a case-only rename (`ideas` → `Ideas`), and links break on GitHub.
+    - `git commit -- <paths>` isn't used, because it has the same problem with the case.
+    - Files are added even if a `.gitignore` matches them: a page can have any title.
+    - Without a new commit, the tool only pushes if a commit of tool files is still waiting.
     - Message: `Notion mirror <tool release>[ (selected pages)]: N added, N updated, N moved, N deleted – <duration HH:MM:SS>`. The commit history is the run log (no run info in the state).
     - Push rejected (e.g. `settings.yaml` pushed meanwhile) → `git pull --rebase --autostash`, push again.
 - **Conflict** (before or after the run) → `git rebase --abort`, show Git's own message, exit `1`. It can only happen if something else wrote in the tool files, e.g. a run on another machine at the same time.
@@ -499,10 +520,9 @@ Path: `.raw/`
 
 What the tool read from Notion. Not committed: it largely duplicates `pages/`. Deleting it is always safe.
 
-It has three uses:
+It has two uses:
 
 - Separate reading from writing (see Run Lifecycle).
-- Continue an unfinished run.
 - `--render-only`: test a change in the converter without reading Notion again.
 
 Content:
@@ -801,7 +821,7 @@ Not exported. The first view only sets the TSV's column order and row sort (see 
 
 Path: `.state.json`
 
-Committed at repo root. Pretty-printed (indent 2, sorted keys) for readable diffs. Proposed shape:
+Committed at repo root. Pretty-printed (indent 2, sorted keys) for readable diffs. Shape:
 
 ```json
 {
@@ -842,7 +862,7 @@ A tool upgrade usually needs no special handling: the next run renders everythin
 | `state` | `.state.json`        | the structure of the state file changes       | migration functions run in sequence (see below) |
 | `fetch` | each file in `.raw/` | what's read or stored in `.raw/` changes      | the entry counts as missing                     |
 
-- **State migrations:** one small function per step in `migrations.py`, named `<format type>_<target revision>()`, e.g. `state_3(state: dict) -> dict` (from 2 to 3), registered in order.
+- **State migrations:** (from version 2 on) one small function per step in `migrations.py`, named `<format type>_<target revision>()`, e.g. `state_3(state: dict) -> dict` (from 2 to 3), registered in order.
     - On load, the tool applies every step from the stored version to the current one. So upgrades can skip releases.
     - Each migration is a pure dict transformation, tested with a sample state file of the previous version.
     - Why not start from an empty state instead: the state holds the current paths and suffixes. Without them, the tool can't tell which files to delete.
@@ -867,7 +887,7 @@ Two files, loaded in this order:
 - A key in `settings.yaml` that doesn't exist in the defaults → error (catches typos).
 - A changed setting applies everywhere at the next run. Newly excluded items are deleted (mass-delete guard applies).
 - `settings.exclude` contains IDs. A URL also works: the tool extracts its ID, like for `PAGE`.
-- **Not settings:** collision suffix, runner (see Execution), schedule (GitHub only reads it from the workflow file – single source of truth), token (secret: env/`.env`), time budget (`--max-duration`).
+- **Not settings:** collision suffix, runner (see Execution), schedule (GitHub only reads it from the workflow file – single source of truth), token (secret: `.env`/env).
 
 
 ## HTTP Client
@@ -894,15 +914,14 @@ What a run needs around the tool on GitHub. The tool itself comes from the data 
 - Inputs:
     - `token` (required)
     - `options`: the workflow's inputs as JSON (see Workflow)
-    - `max-duration`: minutes, default 100. Used when `options` contains none.
-- Outputs: `status` (`complete | unfinished | errors`), counts.
+- Outputs: `status` (`complete | errors`), counts.
 - Steps:
     1. `astral-sh/setup-uv`.
     2. Set the Git identity to `github-actions[bot]`.
     3. Restore the raw cache (`actions/cache/restore`).
     4. Run `uv run --locked notion-mirror` with the options (pulls, commits and pushes itself – see Git Integration), capturing the exit code (don't fail yet).
     5. Save the raw cache (`actions/cache/save`), even after errors.
-    6. Fail the step on any exit code other than `0` or `3` (an unfinished run is not a failure).
+    6. Fail the step on any exit code other than `0`.
 - Action versions (`setup-uv`, `cache`, `checkout`): latest major at implementation time.
 
 
@@ -918,9 +937,9 @@ Path: `<data repo>/.github/workflows/notion-mirror.yaml`
     - `command`: choice, `update` or `wipe`
     - `pages`: text, IDs or URLs separated by spaces
     - `dry-run`, `render-only`, `force-delete`, `verbose`: checkboxes
-    - `max-duration`: text, minutes
     - A test compares the fields with the CLI options, so that they can't diverge.
-- `permissions: contents: write`; `concurrency: { group: notion-mirror, queue: max }`; `timeout-minutes: 120`.
+- `permissions: contents: write`; `concurrency: { group: notion-mirror, queue: max }`.
+    - No `timeout-minutes`: [GitHub's limit](https://docs.github.com/en/actions/reference/limits) of 6 h applies. That's ≈ 60,000 API calls.
     - `queue: max`: runs wait for each other. By default, GitHub cancels a waiting run when a newer one arrives.
 - Steps: `actions/checkout` → `uses: ppo/notion-mirror@v1` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. A scheduled run has no form values: it updates everything.
 - **Failure notification:** built into GitHub, no code. A run with errors fails the job → GitHub notifies by email/web (setting: notify only for failed workflows). Notifications of scheduled workflows go to the user who created the workflow or last changed its `schedule`. Re-run manually via `workflow_dispatch`. Ref: https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs
@@ -935,7 +954,9 @@ See `testing.md`.
 
 - Not exported: comments, page history, page permissions, database views, linked database views, meeting note transcripts, blocks not shared with the integration (placeholder kept), and any block content neither the markdown endpoint nor the block fallback returns.
 - A change in Notion **during** a run can be missed. The next run gets it.
-- After a `PAGE` run that renames or moves a page, links to it from outside the scope are wrong until the next run of everything.
+- After a `PAGE` run, what's outside the scope stays as it was until the next run of everything:
+    - links to a page that was renamed or moved
+    - the line of a row in the TSV of its database
 - Toggle state (open/closed, toggle headings) is not preserved.
 - The alignment of images is not preserved: the API doesn't return it.
 
@@ -954,6 +975,7 @@ Decided during the design discussion (08-19 Dec 2026) – don't re-propose witho
 - **Reading only the changes** (Search + edit dates): faster, but not exact.
     - Search returned only a third of the items of a real workspace (Dec 2026).
     - Some changes don't update the edit date.
+- **Continuing an interrupted run:** exact only if everything read before the interruption is read again. That takes as long as a new run.
 - **Views file** (`<DB Name>.views.yaml`, raw view responses): unreadable (property IDs only).
 
 

@@ -1,20 +1,42 @@
 """Raw content: what the tool read from Notion."""
 
+import fcntl
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 RAW_DIR = Path(".raw")
 EMOJIS_FILE = RAW_DIR / "emojis.json"
 LARGE_FILES_FILE = RAW_DIR / "large-files.json"
+LOCK_FILE = RAW_DIR / ".lock"
+# Exists while everything is read. After an interruption, `.raw/` contains old and new content.
+UNFINISHED_FILE = RAW_DIR / ".unfinished"
+
 
 _NOT_ITEMS = (EMOJIS_FILE, LARGE_FILES_FILE)
 
 # Bump it when the entries change.
 # ⚠️ VERSION: fetch
 FETCH_VERSION = 1
+
+
+class LockError(Exception):
+    """Another run is in progress."""
+
+
+@contextmanager
+def lock() -> Iterator[None]:
+    """Allow one run at a time in this folder. The system releases the lock if the run crashes."""
+    RAW_DIR.mkdir(exist_ok=True)
+    with LOCK_FILE.open("w") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise LockError("already running in this folder") from error
+        yield
 
 
 def write_atomically(path: Path, text: str) -> None:
@@ -52,10 +74,10 @@ class RawCache:
         """Return the IDs of all entries."""
         return {path.stem for path in RAW_DIR.glob("*.json") if path not in _NOT_ITEMS}
 
-    def prune(self, keep: Iterable[str]) -> None:
-        """Delete all entries, except the ones to keep."""
-        for item_id in self.ids() - set(keep):
-            _entry_path(item_id).unlink()
+    def delete(self, item_ids: Iterable[str]) -> None:
+        """Delete entries, if they exist."""
+        for item_id in item_ids:
+            _entry_path(item_id).unlink(missing_ok=True)
 
     def save_emojis(self, emojis: list[dict]) -> None:
         """Write the list of custom emojis."""

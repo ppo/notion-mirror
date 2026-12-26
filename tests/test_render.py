@@ -23,7 +23,8 @@ def token():
 
 def output() -> dict[str, str]:
     """Return the text of all files that the tool wrote, by path."""
-    files = sorted(str(path) for path in Path("pages").rglob("*") if path.is_file())
+    paths = Path("pages").rglob("[!.]*")
+    files = sorted(str(path) for path in paths if path.is_file())
     return {path: Path(path).read_text("utf-8") for path in files}
 
 
@@ -79,26 +80,11 @@ def test_old_files_disappear(notion):
     assert list(output()) == ["pages/Page 1.md", "pages/Page 1/Page 2.md"]
     title = {"title": {"id": "title", "type": "title", "title": rich_text("page 1")}}
     notion.page(1, WORKSPACE, properties=title)
+    del notion.objects[f"/pages/{short_id(2)}"]
     notion.in_search.clear()
     notion.in_search.append(notion.objects[f"/pages/{short_id(1)}"])
     run([])
-    assert [path.name for path in Path("pages").iterdir()] == ["page 1.md"]
-
-
-def test_foreign_files_are_never_deleted(notion, capsys):
-    """If `pages/` contains something else, the run stops and changes nothing there."""
-    notion.page(1, WORKSPACE, search=True)
-    run([])
-    for name in ("index.tsx", "notes.md"):
-        path = Path("pages", name)
-        path.write_text("# Mine")
-        before = output()
-        assert run([]) == 1
-        assert name in capsys.readouterr().err
-        assert output() == before
-        path.unlink()
-    Path("pages/.DS_Store").touch()
-    assert run([]) == 0
+    assert list(output()) == ["pages/page 1.md"]
 
 
 def test_render_only(notion, capsys):
@@ -112,20 +98,13 @@ def test_render_only(notion, capsys):
     assert run(["--render-only"]) == 0
     assert output() == expected
     assert notion.requests == []
-    assert "2 files written" in capsys.readouterr().out
+    assert "Updated:       1\n" in capsys.readouterr().out
 
 
 def test_render_only_without_content(capsys):
     """Without anything in `.raw/`, nothing changes."""
     assert run(["--render-only"]) == 1
     assert "nothing to render" in capsys.readouterr().err
-
-
-def test_render_only_with_a_page():
-    """`--render-only` renders everything, so `PAGE` is a usage error."""
-    with pytest.raises(SystemExit) as error:
-        run(["--render-only", make_id(1)])
-    assert error.value.code == 2
 
 
 def test_large_file(notion, http):
