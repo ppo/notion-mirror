@@ -54,3 +54,28 @@ Encode all colors with something short, like `[red]…[/red]`, instead of keepin
 **Related:**
 - 🧞‍♂️ AI can’t guess what a color means to you. A short legend in the `CLAUDE.md` of the data repo would help more than any notation.
 - 🤠 I don’t have real meaning associated with colors – it’s not like emoji annotations.
+
+
+## ⏹️ Continue Interrupted Runs Where They Stopped
+
+### Initial Idea
+
+All content = A-Z. A run is interrupted after E, and A-E is completely saved. The next run continues with F-Z, then does A-E again.
+
+- **Progress:** if a run can’t do everything in one session, the tool keeps progressing. Otherwise, it would always process A-E.
+- **Recent content:** at the end, everything has been checked as recently as possible.
+
+
+### Notes
+
+**Current choice:** each run starts again from the beginning. An interrupted run changes nothing in `pages/`.
+
+- F-Z + A-E is everything. So it takes as long as starting again from A, but needs more code.
+- After a crash caused by our code, what was saved can be wrong. Starting again solves that too.
+- Notion has no usage limit, only a limit on speed. So starting again only costs time.
+
+**When it becomes useful:** only if a run can’t finish in one session. That’s far away: GitHub allows [6 h per job](https://docs.github.com/en/actions/reference/limits), and a full run should take about 30 min.
+
+**Decision:** 🤠 probably too complicated for what it’s worth. Keep it for later.
+
+**Revisit:** if runs are regularly interrupted before the end, or get close to the 6 h of GitHub.
