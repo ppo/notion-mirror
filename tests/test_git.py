@@ -1,0 +1,181 @@
+"""Git commands on real temporary repos."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from notion_mirror.repo import git
+from notion_mirror.repo.git import GitError
+
+
+def run_git(*arguments: str, folder: Path | None = None) -> str:
+    """Run Git like the user does, and return its output."""
+    result = subprocess.run(["git", *arguments], cwd=folder, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+def write(path: str, text: str = "x\n", folder: Path = Path()) -> None:
+    """Write a file, and its folder if needed."""
+    (folder / path).parent.mkdir(parents=True, exist_ok=True)
+    (folder / path).write_text(text)
+
+
+def committed(revision: str = "HEAD") -> list[str]:
+    """Return the paths of all files in a commit."""
+    names = run_git("ls-tree", "-r", "-z", "--name-only", revision)
+    return names.rstrip("\0").split("\0")
+
+
+@pytest.fixture
+def remote(tmp_path_factory) -> Path:
+    """The data repo has one commit and a remote. Return another clone of it."""
+    folder = tmp_path_factory.mktemp("remote")
+    run_git("init", "--bare", "--quiet", "--initial-branch=main", str(folder / "origin"))
+    write("settings.yaml", "a: 1\n")
+    write("pages/A.md")
+    run_git("add", ".")
+    run_git("commit", "-m", "First")
+    run_git("remote", "add", "origin", str(folder / "origin"))
+    run_git("push", "--set-upstream", "origin", "main")
+    run_git("clone", "--quiet", str(folder / "origin"), str(folder / "other"))
+    return folder / "other"
+
+
+def push_from(other: Path, path: str, text: str) -> None:
+    """Change a file in the other clone, and push it."""
+    write(path, text, other)
+    run_git("add", ".", folder=other)
+    run_git("commit", "-m", "Other", folder=other)
+    run_git("push", folder=other)
+
+
+def test_not_a_repo(tmp_path_factory, monkeypatch):
+    """A folder without Git, or below the root of a repo, is refused."""
+    Path("below").mkdir()
+    for folder in (tmp_path_factory.mktemp("empty"), Path("below").absolute()):
+        monkeypatch.chdir(folder)
+        with pytest.raises(GitError, match="root of a Git repo"):
+            git.check()
+
+
+def test_unusual_states():
+    """A detached HEAD or a merge in progress is refused."""
+    git.check()
+    write("a")
+    run_git("add", ".")
+    run_git("commit", "-m", "1")
+    run_git("checkout", "--detach")
+    with pytest.raises(GitError, match="detached"):
+        git.check()
+    run_git("switch", "main")
+    Path(".git/MERGE_HEAD").write_text(run_git("rev-parse", "HEAD"))
+    with pytest.raises(GitError, match="merge is in progress"):
+        git.check()
+
+
+def test_commit_only_the_files_of_the_tool():
+    """Changes of the user stay as they are, staged or not. A `.gitignore` doesn't hide pages."""
+    for path in ("mine.txt", "staged.txt", "pages/.DS_Store", "pages/build/A [1].md"):
+        write(path)
+    write(".gitignore", "build/\n")
+    write("pages/.gitkeep", "")
+    write("emojis.tsv")
+    run_git("add", "staged.txt")
+    assert git.commit("Tool")
+    assert committed() == ["emojis.tsv", "pages/.gitkeep", "pages/build/A [1].md"]
+    assert run_git("status", "--short").splitlines() == [
+        "A  staged.txt",
+        "?? .gitignore",
+        "?? mine.txt",
+        "?? pages/.DS_Store",
+    ]
+
+
+def test_commit_deletions_and_nothing():
+    """A deleted file disappears. Without changes, there's no commit."""
+    write("pages/A.md")
+    write("pages/B.md")
+    assert git.commit("1")
+    Path("pages/A.md").unlink()
+    assert git.commit("2")
+    assert committed() == ["pages/B.md"]
+    assert not git.commit("3")
+    assert run_git("log", "--format=%s").splitlines() == ["2", "1"]
+    assert run_git("status", "--short") == ""
+
+
+def test_new_case(monkeypatch):
+    """If only the case of a name changes, Git's file name changes too, like on macOS."""
+    run_git("config", "core.ignorecase", "true")
+    write("pages/Ideas.md")
+    write("pages/Ideas/A.md")
+    git.commit("1")
+    Path("pages/Ideas.md").rename("pages/ideas.md")
+    Path("pages/Ideas").rename("pages/ideas")
+    assert git.commit("2")
+    assert committed() == ["pages/ideas.md", "pages/ideas/A.md"]
+    assert run_git("status", "--short") == ""
+
+
+def test_without_remote():
+    """Nothing to pull or push."""
+    write("pages/A.md")
+    git.pull()
+    git.commit("1")
+    git.push()
+
+
+def test_pull_and_push(remote):
+    """The run gets the changes of the user, keeps the local ones, and pushes its commit."""
+    push_from(remote, "settings.yaml", "a: 2\n")
+    write("pages/A.md", "leftover\n")
+    git.pull()
+    assert Path("settings.yaml").read_text() == "a: 2\n"
+    assert Path("pages/A.md").read_text() == "leftover\n"
+    git.commit("Tool")
+    git.push()
+    run_git("pull", folder=remote)
+    assert (remote / "pages/A.md").read_text() == "leftover\n"
+
+
+def test_push_after_a_change_on_the_remote(remote):
+    """If the push is refused, the commit goes after the new ones."""
+    write("pages/A.md", "new\n")
+    git.commit("Tool")
+    push_from(remote, "settings.yaml", "a: 2\n")
+    git.push()
+    assert run_git("log", "origin/main", "--format=%s").splitlines() == ["Tool", "Other", "First"]
+
+
+def test_push_what_an_interrupted_run_left(remote):
+    """A commit of the tool is pushed later, but not the commits of the user alone."""
+    write("mine.txt")
+    run_git("add", "mine.txt")
+    run_git("commit", "-m", "Mine")
+    git.push()
+    assert run_git("log", "origin/main", "--format=%s") == "First"
+    write("pages/A.md", "new\n")
+    git.commit("Tool")
+    git.push()
+    assert run_git("log", "origin/main", "--format=%s").splitlines() == ["Tool", "Mine", "First"]
+
+
+def test_conflict_between_commits(remote):
+    """The rebase is undone, and the message comes from Git."""
+    write("pages/A.md", "here\n")
+    git.commit("Tool")
+    push_from(remote, "pages/A.md", "there\n")
+    with pytest.raises(GitError, match="CONFLICT|could not apply"):
+        git.pull()
+    git.check()
+    assert Path("pages/A.md").read_text() == "here\n"
+
+
+def test_conflict_with_local_changes(remote):
+    """Git only warns in this case, but the run must stop."""
+    write("pages/A.md", "here\n")
+    push_from(remote, "pages/A.md", "there\n")
+    with pytest.raises(GitError, match="pages/A.md"):
+        git.pull()

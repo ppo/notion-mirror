@@ -1,7 +1,9 @@
 """A small fake Notion, served through mocked HTTP requests."""
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -165,8 +167,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 @pytest.fixture(autouse=True)
 def data_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Run each test in an empty data repo, without any real token."""
+    """Run each test in an empty data repo, without any real token or Git settings."""
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    # Without this, Git still reads `~/.config/git/ignore`.
+    monkeypatch.setenv("XDG_CONFIG_HOME", os.devnull)
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+    subprocess.run(["git", "init", "--quiet", "--initial-branch=main"], check=True)
     monkeypatch.delenv("NOTION_TOKEN", raising=False)
     return tmp_path
 
