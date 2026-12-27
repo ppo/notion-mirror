@@ -483,7 +483,9 @@ def shared_tops(client: NotionClient) -> list[dict]:
     ids = {parse_id(item["id"]) for item in found}
     ids |= {parse_id(item["parent"].get("database_id") or "") for item in found}
     return [item for item in found if _is_top_level(item)] or [
-        item for item in found if not ids & _parent_ids(item)
+        item
+        for item in found
+        if not ids & _parent_ids(item) and not _is_in_shared_block(client, item)
     ]
 
 
@@ -491,6 +493,14 @@ def _parent_ids(item: dict) -> set[str | None]:
     """Return the IDs in the `parent` of an item from Search."""
     parent = item.get("database_parent") or item["parent"]
     return {parse_id(value) for key, value in parent.items() if key.endswith("_id")}
+
+
+def _is_in_shared_block(client: NotionClient, item: dict) -> bool:
+    """Say if an item is in a block that the token can read, e.g. a column of a shared page."""
+    parent = item.get("database_parent") or item["parent"]
+    if parent["type"] != "block_id":
+        return False
+    return client.get(f"/blocks/{parse_id(parent['block_id'])}") is not None
 
 
 def _is_top_level(item: dict) -> bool:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import WORKSPACE, in_page, rich_text
+from conftest import WORKSPACE, in_block, in_page, rich_text
 
 from notion_mirror.cli import run
 from notion_mirror.runners.github import GitHubError
@@ -214,6 +214,18 @@ def test_only_a_sub_page_is_shared(notion, github, answers, capsys):
     assert run(["init"]) == 0
     output = capsys.readouterr().out
     assert "- Page 2\n" in output
+    assert "Page 3" not in output
+
+
+def test_sub_page_in_a_block(notion, github, answers, capsys):
+    """A page in a column or a toggle isn't at the top, unless this block isn't shared."""
+    notion.page(2, in_page(1), search=True)
+    notion.block(10, "column", in_page(2))
+    notion.page(3, in_block(10), search=True)
+    notion.page(4, in_block(11), search=True)
+    assert run(["init"]) == 0
+    output = capsys.readouterr().out
+    assert "- Page 2\n- Page 4\n" in output
     assert "Page 3" not in output
 
 
