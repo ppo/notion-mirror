@@ -300,7 +300,9 @@ def main() -> int:
     except (NotionError, FatalNotionError, SettingsError, CheckError) as error:
         log.error("\n❌ %s\n%s", name, error)
         return 1
-    log.info("\n✅ All steps are right. Run `kitchen-sink/create.py` to get the original content back.")
+    log.info(
+        "\n✅ All steps are right. Run `kitchen-sink/create.py` to get the original content back."
+    )
     return 0
 
 

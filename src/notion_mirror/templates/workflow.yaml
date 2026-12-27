@@ -1,0 +1,44 @@
+# Updates the mirror on GitHub: every night, and on request (tab “Actions” > “Run workflow”).
+
+name: Notion Mirror
+
+on:
+  schedule:
+    # The time is in UTC. GitHub is often late, above all at full hours.
+    - cron: "17 3 * * *"
+  # Each field has the name of an option of `notion-mirror update`.
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: "Only these pages, with everything below them (IDs or URLs, separated by spaces)"
+        type: string
+      dry-run:
+        description: "Only show what would change"
+        type: boolean
+      render-only:
+        description: "Write the files again without reading Notion"
+        type: boolean
+      force-delete:
+        description: "Delete also when more items are gone than “deletion.max_items”"
+        type: boolean
+      verbose:
+        description: "Show each item in the log"
+        type: boolean
+
+permissions:
+  contents: write
+
+# One run at a time. The others wait.
+concurrency:
+  group: notion-mirror
+  queue: max
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ppo/notion-mirror@github-action
+        with:
+          token: ${{ secrets.NOTION_TOKEN }}
+          options: ${{ toJSON(inputs) }}

@@ -177,7 +177,9 @@ def data_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
     subprocess.run(["git", "init", "--quiet", "--initial-branch=main"], check=True)
-    monkeypatch.delenv("NOTION_TOKEN", raising=False)
+    # The tests can run on GitHub themselves.
+    for name in ("GITHUB_ACTIONS", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "NOTION_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
     return tmp_path
 
 

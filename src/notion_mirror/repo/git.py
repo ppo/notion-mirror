@@ -111,6 +111,13 @@ def _tool_files() -> Iterator[str]:
                     yield Path(folder, name).as_posix()
 
 
+def unpushed() -> bool:
+    """Say if the remote misses something: changes that aren't committed, or commits."""
+    if _text(_run("status", "--porcelain")):
+        return True
+    return _has_upstream() and _text(_run("rev-list", "--count", "@{upstream}..HEAD")) != "0"
+
+
 def _check_conflicts() -> None:
     """Refuse to run if files contain a conflict that isn't resolved."""
     if conflicts := _text(_run("diff", "--name-only", "--diff-filter=U")):

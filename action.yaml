@@ -1,0 +1,53 @@
+name: Notion Mirror
+description: Update a mirror of Notion content. The data repo must be checked out first.
+
+inputs:
+  token:
+    description: Token of the Notion integration
+    required: true
+  options:
+    description: Values of the workflow's form, as JSON. Without them, everything is updated.
+    default: ""
+
+outputs:
+  status:
+    description: "`complete` or `errors`"
+    value: ${{ steps.update.outputs.status }}
+  added:
+    description: Number of added items
+    value: ${{ steps.update.outputs.added }}
+  updated:
+    description: Number of updated items
+    value: ${{ steps.update.outputs.updated }}
+  moved:
+    description: Number of moved items
+    value: ${{ steps.update.outputs.moved }}
+  deleted:
+    description: Number of deleted items
+    value: ${{ steps.update.outputs.deleted }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.4.2
+    - name: Set the Git identity
+      shell: bash
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+    # What the last runs read from Notion. A new key each time, because GitHub never replaces an
+    # entry. It's only saved after a run without errors.
+    - uses: actions/cache@v6
+      with:
+        path: .raw
+        key: notion-raw-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: notion-raw-
+    # The version of the tool comes from the data repo. The inputs go through variables, so that
+    # the shell never runs their content.
+    - name: Update the mirror
+      id: update
+      shell: bash
+      env:
+        NOTION_TOKEN: ${{ inputs.token }}
+        NOTION_MIRROR_FORM: ${{ inputs.options }}
+      run: uv run --locked notion-mirror

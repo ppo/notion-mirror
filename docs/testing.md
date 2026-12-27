@@ -12,7 +12,7 @@ A new data repo needs no test: `init` checks the token and the shared pages (see
 
 ## Automated Tests
 
-- **Unit tests:** naming/sanitizing/collisions (incl. first free suffix, fullwidth, final `.md`), link rewriting (incl. database ID vs data source ID), Markdown conversions (toggles, colors, headings), media rewriting, unknown-block resolution (nested, 404, unsupported types), property → YAML/TSV mapping, TSV escaping, `default-settings.yaml` loads, settings merge + unknown keys, state migrations (one sample state file per past version), format-version checks (older tool refuses to run), runner detection (GitHub, local, inside Actions), workflow form fields = CLI options, `defaults` in the replacement rules.
+- **Unit tests:** naming/sanitizing/collisions (incl. first free suffix, fullwidth, final `.md`), link rewriting (incl. database ID vs data source ID), Markdown conversions (toggles, colors, headings), media rewriting, unknown-block resolution (nested, 404, unsupported types), property → YAML/TSV mapping, TSV escaping, `default-settings.yaml` loads, settings merge + unknown keys, state migrations (one sample state file per past version), format-version checks (older tool refuses to run), runner detection (GitHub, local, inside Actions), workflow form fields = CLI options, values given by the workflow = inputs of the action, variables set by the action = those that the code reads, `defaults` in the replacement rules.
 - **Run tests** (fake API):
     - Changes: new, changed, moved and deleted items, deleted row, swapped names, links to items added in the same run, renamed relation target.
     - Run without changes: no file written, no commit.

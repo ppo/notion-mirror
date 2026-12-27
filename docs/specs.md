@@ -911,19 +911,20 @@ Two files, loaded in this order:
 
 Path: `<tool repo>/action.yaml`
 
-What a run needs around the tool on GitHub. The tool itself comes from the data repo's `uv.lock` – so the action can be referenced by its major version (`@v1`), and stays the same for most releases.
+What a run needs around the tool on GitHub. The tool itself comes from the data repo's `uv.lock` – so the action stays the same for most releases.
+
+Data repos use it with the tag `github-action`. When the action changes, we move this tag. So data repos don't have to change their workflow. For the same reason, a change must stay compatible with the existing workflows.
 
 - Inputs:
     - `token` (required)
     - `options`: the workflow's inputs as JSON (see Workflow)
-- Outputs: `status` (`complete | errors`), counts.
+- Outputs: `status` (`complete | errors`), and the counts `added`, `updated`, `moved`, `deleted`.
+    - After a fatal error, there is only `status`.
 - Steps:
     1. `astral-sh/setup-uv`.
     2. Set the Git identity to `github-actions[bot]`.
-    3. Restore the raw cache (`actions/cache/restore`).
-    4. Run `uv run --locked notion-mirror` with the options (pulls, commits and pushes itself – see Git Integration), capturing the exit code (don't fail yet).
-    5. Save the raw cache (`actions/cache/save`), even after errors.
-    6. Fail the step on any exit code other than `0`.
+    3. Restore the raw cache (`actions/cache`). GitHub saves it at the end of the job, only after a run without errors.
+    4. Run `uv run --locked notion-mirror` with the options (pulls, commits and pushes itself – see Git Integration). Any exit code other than `0` fails the job.
 - Action versions (`setup-uv`, `cache`, `checkout`): latest major at implementation time.
 
 
@@ -943,7 +944,7 @@ Path: `<data repo>/.github/workflows/notion-mirror.yaml`
 - `permissions: contents: write`; `concurrency: { group: notion-mirror, queue: max }`.
     - No `timeout-minutes`: [GitHub's limit](https://docs.github.com/en/actions/reference/limits) of 6 h applies. That's ≈ 60,000 API calls.
     - `queue: max`: runs wait for each other. By default, GitHub cancels a waiting run when a newer one arrives.
-- Steps: `actions/checkout` → `uses: ppo/notion-mirror@v1` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. A scheduled run has no form values: it updates everything.
+- Steps: `actions/checkout` → `uses: ppo/notion-mirror@github-action` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. A scheduled run has no form values: it updates everything.
 - **Failure notification:** built into GitHub, no code. A run with errors fails the job → GitHub notifies by email/web (setting: notify only for failed workflows). Notifications of scheduled workflows go to the user who created the workflow or last changed its `schedule`. Re-run manually via `workflow_dispatch`. Ref: https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs
 
 

@@ -8,9 +8,12 @@ from collections.abc import Sequence
 from notion_mirror.export import Options, RenderError, update
 from notion_mirror.notion.client import FatalNotionError, NotionError
 from notion_mirror.notion.ids import parse_id
+from notion_mirror.repo import git
 from notion_mirror.repo.cache import LockError
 from notion_mirror.repo.git import GitError
 from notion_mirror.repo.state import StateError
+from notion_mirror.runners import github
+from notion_mirror.runners.github import GitHubError
 from notion_mirror.settings import SettingsError
 
 COMMANDS = ("update",)
@@ -19,10 +22,13 @@ DEFAULT_COMMAND = "update"
 EXIT_OK = 0
 EXIT_ERRORS = 1
 
+log = logging.getLogger(__name__)
+
 # Errors with a clear message for the user. Any other one is a bug.
 EXPECTED_ERRORS = (
     FatalNotionError,
     GitError,
+    GitHubError,
     LockError,
     NotionError,
     RenderError,
@@ -38,14 +44,18 @@ def main() -> None:
 
 def run(arguments: Sequence[str]) -> int:
     """Run a command and return its exit code."""
-    options = _parse(arguments)
+    options = _parse(arguments or github.arguments_from_form())
     logging.basicConfig(format="%(message)s", level=logging.WARNING)
-    if options.verbose:
-        logging.getLogger("notion_mirror").setLevel(logging.INFO)
     try:
+        if options.verbose:
+            logging.getLogger("notion_mirror").setLevel(logging.INFO)
+        if github.is_runner() and not github.is_running():
+            return _start_on_github(options)
         return _update(options)
     except EXPECTED_ERRORS as error:
         print(f"Error: {error}", file=sys.stderr)
+        github.add_to_summary(f"Error: {error}")
+        github.set_outputs(status="errors")
     except KeyboardInterrupt:
         print("\nInterrupted", file=sys.stderr)
     return EXIT_ERRORS
@@ -97,6 +107,15 @@ def _page_id(value: str) -> str:
     raise argparse.ArgumentTypeError(f"no Notion ID in “{value}”")
 
 
+def _start_on_github(arguments: argparse.Namespace) -> int:
+    """Start the run on GitHub, because that's where this data repo is updated."""
+    if git.unpushed():
+        log.warning("⚠️ GitHub doesn't see your local changes: commit and push them first")
+    options = {name: value for name, value in vars(arguments).items() if name != "command"}
+    print(f"Run started on GitHub: {github.start_run(options)}")
+    return EXIT_OK
+
+
 def _update(arguments: argparse.Namespace) -> int:
     """Run the `update` command, then print the summary."""
     options = Options(
@@ -106,10 +125,16 @@ def _update(arguments: argparse.Namespace) -> int:
         force_delete=arguments.force_delete,
     )
     summary = update(options)
+    text = str(summary)
     if options.dry_run:
-        for name, paths in summary.changes.by_name().items():
-            for path in paths:
-                print(f"{name.capitalize() + ':':10}{path}")
-        print("Dry run: nothing changed\n")
-    print(summary)
+        plan = [
+            f"{name.capitalize() + ':':10}{path}\n"
+            for name, paths in summary.changes.by_name().items()
+            for path in paths
+        ]
+        text = f"{''.join(plan)}Dry run: nothing changed\n\n{text}"
+    print(text)
+    github.add_to_summary(text)
+    counts = {name: len(paths) for name, paths in summary.changes.by_name().items()}
+    github.set_outputs(status="errors" if summary.reading.errors else "complete", **counts)
     return EXIT_ERRORS if summary.reading.errors else EXIT_OK
