@@ -39,6 +39,8 @@ from notion_mirror.repo.state import (
 from notion_mirror.settings import SettingsError, load_settings, load_token
 
 EMOJIS_TSV = "emojis.tsv"
+# Outside a terminal, the seconds between two lines of progress.
+PROGRESS_INTERVAL = 15
 # Files that macOS creates. They don't make a folder worth keeping.
 IGNORED_FILES = {".DS_Store"}
 
@@ -123,6 +125,7 @@ class Summary:
 def update(options: Options) -> Summary:
     """Bring the mirror to the state of Notion."""
     start = time.monotonic()
+    progress = Progress(start)
     if not options.dry_run:
         git.check()
     with lock():
@@ -137,10 +140,14 @@ def update(options: Options) -> Summary:
         if options.render_only:
             reading = _read_cache(options, state)
         else:
-            reading = _read_notion(options, settings, state)
+            progress.start_phase("Reading Notion")
+            reading = _read_notion(options, settings, state, progress)
+        if not options.dry_run:
+            progress.start_phase("Writing the mirror")
         changes = _write(options, settings, state, reading)
         summary = Summary(reading, changes, time.monotonic() - start)
         if not options.dry_run:
+            progress.start_phase("Committing and pushing")
             scope = " (selected pages)" if options.pages else ""
             duration = _duration(summary.seconds)
             git.commit(f"Notion Mirror {tool_version()}{scope}: {changes} – {duration}")
@@ -172,7 +179,7 @@ def create_folders() -> None:
 
 
 def _read_notion(
-    options: Options, settings: dict[str, Any], state: dict[str, StateItem]
+    options: Options, settings: dict[str, Any], state: dict[str, StateItem], progress: "Progress"
 ) -> Reading:
     """Read the given pages and what's below them, or everything, into `.raw/` and `files/`."""
     client = NotionClient(load_token(), settings["api"]["requests_per_second"])
@@ -202,7 +209,7 @@ def _read_notion(
         client,
         _excluded(settings),
         on_entry=keep,
-        on_progress=_show_progress,
+        on_progress=lambda walk: progress.show(walk.counts),
     )
     emojis: list[dict] | None = None
     scope = set(state)
@@ -227,7 +234,7 @@ def _read_notion(
     deleted: set[str] = set()
     if not walk.errors:
         deleted = walk.find_deleted(scope - walk.seen, state, max_items)
-    _end_progress()
+    progress.end()
     errors = walk.errors + file_errors
     if walk.errors:
         deleted = set()  # An item could be missing only because of the errors.
@@ -487,19 +494,34 @@ def _duration(seconds: float) -> str:
     return f"{minutes // 60:02}:{minutes % 60:02}:{seconds:02}"
 
 
-def _show_progress(walk: Walk) -> None:
-    """Show the number of items read so far, only in a terminal."""
-    if sys.stderr.isatty():
-        counts: Counter[str] = walk.counts
-        print(
-            f"\r{counts['page']} pages, {counts['database']} databases, {counts['row']} rows",
-            end="",
-            file=sys.stderr,
-            flush=True,
-        )
+class Progress:
+    """Shows what the run is doing: a live line in a terminal, elsewhere a line now and then."""
 
+    def __init__(self, start: float) -> None:
+        """Count the time from the start of the run."""
+        self._start = start
+        self._last = start
+        self._live = sys.stderr.isatty()
 
-def _end_progress() -> None:
-    """End the progress line, so that the next text starts on a new one."""
-    if sys.stderr.isatty():
-        print(file=sys.stderr)
+    def start_phase(self, name: str) -> None:
+        """Say what starts now. A terminal doesn't need it."""
+        if not self._live:
+            self._write_line(name)
+
+    def show(self, counts: Counter[str]) -> None:
+        """Show the number of items read so far."""
+        text = f"{counts['page']} pages, {counts['database']} databases, {counts['row']} rows"
+        if self._live:
+            print(f"\r{text}", end="", file=sys.stderr, flush=True)
+        elif time.monotonic() - self._last >= PROGRESS_INTERVAL:
+            self._write_line(text)
+
+    def end(self) -> None:
+        """End the live line, so that the next text starts on a new one."""
+        if self._live:
+            print(file=sys.stderr)
+
+    def _write_line(self, text: str) -> None:
+        """Write a line with the time since the start of the run."""
+        self._last = time.monotonic()
+        print(f"{_duration(self._last - self._start)}  {text}", file=sys.stderr, flush=True)

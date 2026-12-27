@@ -495,3 +495,32 @@ def test_missing_state(workspace, capsys):
     assert run([]) == 1
     assert ".state.json" in capsys.readouterr().err
     assert "A.md" in files()
+
+
+# Progress
+
+
+def test_progress_in_a_log(workspace, monkeypatch, capsys):
+    """Outside a terminal, there's a line per phase, and one with the numbers now and then."""
+    capsys.readouterr()
+    assert run([]) == 0
+    lines = [line.split("  ", 1) for line in capsys.readouterr().err.splitlines()]
+    assert [text for _, text in lines] == [
+        "Reading Notion",
+        "Writing the mirror",
+        "Committing and pushing",
+    ]
+    assert all(duration.startswith("00:00:0") for duration, _ in lines)
+    monkeypatch.setattr("notion_mirror.export.PROGRESS_INTERVAL", 0)
+    assert run([]) == 0
+    assert "  4 pages, 0 databases, 0 rows\n" in capsys.readouterr().err
+
+
+def test_progress_in_a_terminal(workspace, monkeypatch, capsys):
+    """In a terminal, a single line changes."""
+    capsys.readouterr()
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True)
+    assert run([]) == 0
+    error = capsys.readouterr().err
+    assert "\r4 pages, 0 databases, 0 rows" in error
+    assert error.count("\n") == 1

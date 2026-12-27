@@ -332,6 +332,9 @@ Options of `update`:
 - `--render-only` deletes nothing, so it can't be combined with `--force-delete` (usage error). All other combinations are valid.
 - Paths are fixed, relative to the current directory (= data repo root): `pages/`, `files/`, `.state.json`, `.raw/`.
 - Exit codes (`update`): `0` success; `1` errors (fatal, or some pages failed – successful pages are still written); `2` usage error.
+- Progress, on stderr:
+    - In a terminal: one live line with the numbers of pages, databases and rows read so far.
+    - Elsewhere, e.g. in the log of GitHub: a line at the start of each phase, and one with the numbers at most every 15 s. Each line starts with the time since the start of the run.
 - End-of-run summary: counts of added/updated/moved/deleted pages, files, API calls, duration. On GitHub, it's also on the page of the run, as Markdown (`$GITHUB_STEP_SUMMARY`).
 - The duration goes from the start of the tool to the end of the writing. It doesn't include the commit and the push, because the commit message contains it.
 
