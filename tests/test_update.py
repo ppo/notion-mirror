@@ -86,7 +86,7 @@ def test_first_run(workspace):
         "last_edited_time": "2026-12-24T10:00:00Z",
     }
     assert commits()[0].startswith(
-        "Notion mirror 0.1.0: 4 added, 0 updated, 0 moved, 0 deleted – 00:00:0"
+        "Notion Mirror 0.1.0: 4 added, 0 updated, 0 moved, 0 deleted – 00:00:0"
     )
     status = subprocess.run(["git", "status", "--short"], capture_output=True, text=True)
     assert status.stdout.splitlines() == ["?? .env", "?? .raw/", "?? settings.yaml"]

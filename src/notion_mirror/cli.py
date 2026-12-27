@@ -5,7 +5,7 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from notion_mirror.export import Options, RenderError, update
+from notion_mirror.export import Options, RenderError, Summary, update
 from notion_mirror.notion.client import FatalNotionError, NotionError
 from notion_mirror.notion.ids import parse_id
 from notion_mirror.repo import git
@@ -59,7 +59,7 @@ def run(arguments: Sequence[str]) -> int:
         return _update(options)
     except EXPECTED_ERRORS as error:
         print(f"Error: {error}", file=sys.stderr)
-        github.add_to_summary(f"Error: {error}")
+        github.add_to_summary("Update Failed", error=str(error))
         github.set_outputs(status="errors")
     except KeyboardInterrupt:
         print("\nInterrupted", file=sys.stderr)
@@ -131,16 +131,31 @@ def _update(arguments: argparse.Namespace) -> int:
         force_delete=arguments.force_delete,
     )
     summary = update(options)
-    text = str(summary)
+    changes = [
+        (name.capitalize(), path)
+        for name, paths in summary.changes.by_name().items()
+        for path in paths
+    ]
     if options.dry_run:
-        plan = [
-            f"{name.capitalize() + ':':10}{path}\n"
-            for name, paths in summary.changes.by_name().items()
-            for path in paths
-        ]
-        text = f"{''.join(plan)}Dry run: nothing changed\n\n{text}"
-    print(text)
-    github.add_to_summary(text)
-    counts = {name: len(paths) for name, paths in summary.changes.by_name().items()}
-    github.set_outputs(status="errors" if summary.reading.errors else "complete", **counts)
+        for label, path in changes:
+            print(f"{label + ':':10}{path}")
+        print("Dry run: nothing changed\n")
+    print(summary)
+    _report_to_github(summary, changes if options.dry_run else None)
     return EXIT_ERRORS if summary.reading.errors else EXIT_OK
+
+
+def _report_to_github(summary: Summary, plan: list[tuple[str, str]] | None) -> None:
+    """Give the result to GitHub. `plan` is what a dry run would change, None for a real run."""
+    errors, unknown = summary.reading.errors, summary.changes.unknown
+    github.add_to_summary(
+        "Mirror Updated" if plan is None else "Dry Run",
+        rows=summary.rows,
+        lists={
+            "Errors": map(github.code, errors),
+            "Changes": (f"{label}: {github.code(path)}" for label, path in plan or ()),
+            "Moved to Quarantine": map(github.code, unknown),
+        },
+    )
+    counts = {name: len(paths) for name, paths in summary.changes.by_name().items()}
+    github.set_outputs(status="errors" if errors else "complete", **counts)

@@ -100,15 +100,19 @@ class Summary:
     changes: Changes
     seconds: float
 
-    def __str__(self) -> str:
-        """Return the text printed at the end of a run."""
-        rows = [
+    @property
+    def rows(self) -> list[tuple[str, object]]:
+        """Return the numbers with their labels."""
+        return [
             *self.reading.rows,
             *((name.capitalize(), len(paths)) for name, paths in self.changes.by_name().items()),
             ("Duration", _duration(self.seconds)),
             ("Errors", len(self.reading.errors)),
         ]
-        lines = [f"{label + ':':15}{value}" for label, value in rows]
+
+    def __str__(self) -> str:
+        """Return the text printed at the end of a run."""
+        lines = [f"{label + ':':15}{value}" for label, value in self.rows]
         lines += [f"- {error}" for error in self.reading.errors]
         if self.changes.unknown:
             lines.append(f"\n⚠️ Not from Notion, so moved to `{QUARANTINE_DIR}/`:")
@@ -139,7 +143,7 @@ def update(options: Options) -> Summary:
         if not options.dry_run:
             scope = " (selected pages)" if options.pages else ""
             duration = _duration(summary.seconds)
-            git.commit(f"Notion mirror {tool_version()}{scope}: {changes} – {duration}")
+            git.commit(f"Notion Mirror {tool_version()}{scope}: {changes} – {duration}")
             git.push()
     return summary
 

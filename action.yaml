@@ -29,22 +29,24 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@v10.4.2
-    - name: Set the Git identity
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+    - name: Set Git Identity
       shell: bash
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
     # What the last runs read from Notion. A new key each time, because GitHub never replaces an
     # entry. It's only saved after a run without errors.
-    - uses: actions/cache@v6
+    - name: Restore Raw Cache
+      uses: actions/cache@v6
       with:
         path: .raw
         key: notion-raw-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: notion-raw-
     # The version of the tool comes from the data repo. The inputs go through variables, so that
     # the shell never runs their content.
-    - name: Update the mirror
+    - name: Update Mirror
       id: update
       shell: bash
       env:

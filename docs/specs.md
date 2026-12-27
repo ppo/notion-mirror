@@ -332,7 +332,8 @@ Options of `update`:
 - `--render-only` deletes nothing, so it can't be combined with `--force-delete` (usage error). All other combinations are valid.
 - Paths are fixed, relative to the current directory (= data repo root): `pages/`, `files/`, `.state.json`, `.raw/`.
 - Exit codes (`update`): `0` success; `1` errors (fatal, or some pages failed – successful pages are still written); `2` usage error.
-- End-of-run summary: counts of added/updated/moved/deleted pages, files, API calls, duration. Also written to `$GITHUB_STEP_SUMMARY` when present.
+- End-of-run summary: counts of added/updated/moved/deleted pages, files, API calls, duration. On GitHub, it's also on the page of the run, as Markdown (`$GITHUB_STEP_SUMMARY`).
+- The duration goes from the start of the tool to the end of the writing. It doesn't include the commit and the push, because the commit message contains it.
 
 
 ### Status Command
@@ -509,7 +510,7 @@ Same code path on a machine and on GitHub (`git.py`, via the `git` CLI). Skipped
     - `git commit -- <paths>` isn't used, because it has the same problem with the case.
     - Files are added even if a `.gitignore` matches them: a page can have any title.
     - Without a new commit, the tool only pushes if a commit of tool files is still waiting.
-    - Message: `Notion mirror <tool release>[ (selected pages)]: N added, N updated, N moved, N deleted – <duration HH:MM:SS>`. The commit history is the run log (no run info in the state).
+    - Message: `Notion Mirror <tool release>[ (selected pages)]: N added, N updated, N moved, N deleted – <duration HH:MM:SS>`. The commit history is the run log (no run info in the state).
     - Push rejected (e.g. `settings.yaml` pushed meanwhile) → `git pull --rebase --autostash`, push again.
 - **Conflict** (before or after the run) → `git rebase --abort`, show Git's own message, exit `1`. It can only happen if something else wrote in the tool files, e.g. a run on another machine at the same time.
 - **No remote/upstream** → only commit.

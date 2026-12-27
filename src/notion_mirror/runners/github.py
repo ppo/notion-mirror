@@ -4,7 +4,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -79,11 +79,43 @@ def start_run(options: Mapping[str, Any]) -> str:
     return url
 
 
-def add_to_summary(text: str) -> None:
-    """Show a text on the page of the run. Does nothing elsewhere than on GitHub."""
-    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with Path(path).open("a", encoding="utf-8") as file:
-            file.write(f"~~~\n{text}\n~~~\n")
+def add_to_summary(
+    title: str,
+    *,
+    error: str = "",
+    rows: Iterable[tuple[str, object]] = (),
+    lists: Mapping[str, Iterable[str]] | None = None,
+) -> None:
+    """Show the result on the page of the run, as Markdown. Does nothing elsewhere than on GitHub.
+
+    The lists have a title each, and contain Markdown. Those that are empty are left out.
+    """
+    if not (path := os.environ.get("GITHUB_STEP_SUMMARY")):
+        return
+    parts = [f"## {title}"]
+    if error:
+        fence = _fence(error, 3)
+        parts.append(f"{fence}\n{error}\n{fence}")
+    if table := [f"| {label} | {value} |" for label, value in rows]:
+        parts.append("\n".join(["| Item | Result |", "| --- | --- |", *table]))
+    for name, items in (lists or {}).items():
+        if lines := [f"- {item}" for item in items]:
+            parts += [f"### {name}", "\n".join(lines)]
+    with Path(path).open("a", encoding="utf-8") as file:
+        file.write("\n\n".join(parts) + "\n")
+
+
+def code(text: str) -> str:
+    """Return a text as a Markdown code span, whatever it contains."""
+    text = text.replace("\n", " ")
+    fence = _fence(text, 1)
+    space = " " if "`" in text else ""
+    return f"{fence}{space}{text}{space}{fence}"
+
+
+def _fence(text: str, minimum: int) -> str:
+    """Return more backticks than the text has in a row, so that it can't end the code."""
+    return "`" * max(minimum, *(len(run) + 1 for run in re.findall("`+", text)), 0)
 
 
 def set_outputs(**values: object) -> None:

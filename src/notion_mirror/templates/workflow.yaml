@@ -35,10 +35,13 @@ concurrency:
 
 jobs:
   update:
+    name: Update Mirror
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: ppo/notion-mirror@github-action
+      - name: Check Out Data Repo
+        uses: actions/checkout@v7
+      - name: Update Mirror
+        uses: ppo/notion-mirror@github-action
         with:
           token: ${{ secrets.NOTION_TOKEN }}
           options: ${{ toJSON(inputs) }}

@@ -46,7 +46,7 @@ def init() -> None:
     git.create()
     paths = _create_files()
     _run_uv("sync", "--quiet")
-    git.commit_new(f"Set up Notion mirror {tool_version()}", paths)
+    git.commit_new(f"Set up Notion Mirror {tool_version()}", paths)
 
     if name:
         git.push_branch()

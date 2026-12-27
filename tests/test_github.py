@@ -119,8 +119,17 @@ def test_run_on_github(notion, on_github, data_repo_on_github, monkeypatch):
     assert run([]) == 0
     assert data_repo_on_github == []
     text = on_github.read_text()
-    assert text.startswith("~~~\nAdded:    pages/Page 1.md\nDry run: nothing changed\n")
-    assert "Pages:         1\n" in text
+    assert text.startswith("## Dry Run\n\n| Item | Result |\n| --- | --- |\n| Pages | 1 |\n")
+    assert text.endswith("\n\n### Changes\n\n- Added: `pages/Page 1.md`\n")
+
+
+def test_summary_is_safe_markdown(on_github):
+    """Backticks and line breaks in a text can't end the code. Empty lists are left out."""
+    lists = {"Errors": [github.code("a ``b`\nc")], "Changes": []}
+    github.add_to_summary("Title", error="x\n```\ny", lists=lists)
+    assert on_github.read_text() == (
+        "## Title\n\n````\nx\n```\ny\n````\n\n### Errors\n\n- ``` a ``b` c ```\n"
+    )
 
 
 def test_outputs(notion, outputs, monkeypatch):
@@ -147,7 +156,7 @@ def test_error_on_github(on_github, outputs, data_repo_on_github):
     """An error is on the page of the run, and in the outputs."""
     subprocess.run(["git", "config", "--remove-section", "remote.origin"], check=True)
     assert run([]) == 1
-    assert "Error: No Notion token" in on_github.read_text()
+    assert on_github.read_text().startswith("## Update Failed\n\n```\nNo Notion token")
     assert outputs.read_text() == "status=errors\n"
 
 

@@ -124,7 +124,7 @@ def test_empty_folder(workspace, github, answers, capsys):
     assert run(["init"]) == 0
     assert answers == []
     assert github.git("Notion", "ls-tree", "-r", "--name-only", "main") == SETUP
-    assert github.git("Notion", "log", "--format=%s", "main") == ["Set up Notion mirror 0.1.0"]
+    assert github.git("Notion", "log", "--format=%s", "main") == ["Set up Notion Mirror 0.1.0"]
     assert github.data["secrets"] == {"NOTION_TOKEN": "secret"}
     assert not Path(".env").exists()
     assert "github.com/ppo/notion-mirror" in Path("pyproject.toml").read_text()
