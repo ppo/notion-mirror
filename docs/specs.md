@@ -152,6 +152,7 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 ├── .gitignore
 ├── .python-version
 ├── .sandbox/                   # development data repo (git-ignored, see testing.md)
+├── .sandbox-github/            # the same, to test the run on GitHub
 ├── action.yaml                 # GitHub Action used by data repos
 ├── CLAUDE.md
 ├── pyproject.toml
@@ -262,6 +263,7 @@ Steps:
 8. Finish the setup of the runner:
     - `github`:
         1. If there is no remote, offer to create a **private** GitHub repo (`gh repo create`).
+            - If there is already a remote that isn't private, warn and ask for confirmation. This check comes before step 2.
         2. Push.
         3. Store the token: `gh secret set NOTION_TOKEN`. No copy stays on the machine.
     - `local`:
@@ -289,7 +291,7 @@ The data repo is a small Python project, managed by [uv](https://docs.astral.sh/
 - `pyproject.toml` has the tool as its only dependency.
 - `uv.lock` pins its exact version. So every place uses the same version, with the same command.
 - **Run:** `uv run notion-mirror …` in the data repo. The rest of this document writes just `notion-mirror`.
-- **Source:** [PyPI](https://pypi.org/). Before the first public release: the tool's Git repo, at a release tag.
+- **Source:** [PyPI](https://pypi.org/). Before the first public release: the branch `main` of the tool's Git repo. There is no version tag before this release.
 - **Upgrade:** `uv lock --upgrade-package notion-mirror`, commit, push. Dependabot (`uv` ecosystem) can propose it as a PR. Format Versions handles the consequences.
 - **Token:** `NOTION_TOKEN` from `.env` in the current directory. If absent, from the environment.
     - `.env` comes first, because it belongs to this data repo. A variable of the shell is the same everywhere, so it could mirror the wrong content.

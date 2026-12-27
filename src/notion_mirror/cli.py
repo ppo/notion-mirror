@@ -11,12 +11,13 @@ from notion_mirror.notion.ids import parse_id
 from notion_mirror.repo import git
 from notion_mirror.repo.cache import LockError
 from notion_mirror.repo.git import GitError
+from notion_mirror.repo.init import InitError, init
 from notion_mirror.repo.state import StateError
 from notion_mirror.runners import github
 from notion_mirror.runners.github import GitHubError
 from notion_mirror.settings import SettingsError
 
-COMMANDS = ("update",)
+COMMANDS = ("init", "update")
 DEFAULT_COMMAND = "update"
 
 EXIT_OK = 0
@@ -29,6 +30,7 @@ EXPECTED_ERRORS = (
     FatalNotionError,
     GitError,
     GitHubError,
+    InitError,
     LockError,
     NotionError,
     RenderError,
@@ -47,6 +49,9 @@ def run(arguments: Sequence[str]) -> int:
     options = _parse(arguments or github.arguments_from_form())
     logging.basicConfig(format="%(message)s", level=logging.WARNING)
     try:
+        if options.command == "init":
+            init()
+            return EXIT_OK
         if options.verbose:
             logging.getLogger("notion_mirror").setLevel(logging.INFO)
         if github.is_runner() and not github.is_running():
@@ -67,6 +72,7 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
         prog="notion-mirror", description="Mirror Notion content to files in a Git repo."
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="create a data repo in this folder, or complete it")
     update = commands.add_parser("update", help="update the mirror (default command)")
     update.add_argument("-v", "--verbose", action="store_true", help="show each item and retry")
     update.add_argument(
@@ -95,7 +101,7 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
     if not arguments or arguments[0] not in (*COMMANDS, "-h", "--help"):
         arguments = [DEFAULT_COMMAND, *arguments]
     options = parser.parse_args(arguments)
-    if options.render_only and options.force_delete:
+    if options.command == "update" and options.render_only and options.force_delete:
         update.error("--render-only can't be combined with --force-delete: it deletes nothing")
     return options
 

@@ -1,8 +1,8 @@
-"""Git in the data repo: pull before a run, commit and push after it."""
+"""Git in the data repo: creation, pull before a run, commit and push after it."""
 
 import os
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from notion_mirror.repo.quarantine import QUARANTINE_DIR
@@ -35,6 +35,24 @@ def check() -> None:
     if _run("symbolic-ref", "--quiet", "HEAD", check=False).returncode:
         raise GitError("HEAD is detached: switch to a branch first")
     _check_conflicts()
+
+
+def create() -> None:
+    """Make the current folder a Git repo, if it isn't one yet."""
+    if not Path(".git").exists():
+        _run("init", "--quiet", "--initial-branch=main")
+
+
+def commit_new(message: str, paths: Iterable[str]) -> None:
+    """Commit those of the given files that Git doesn't know yet, and nothing else."""
+    if new := _text(_run("ls-files", "--others", "--", *paths)).splitlines():
+        _run("add", "--force", "--", *new)
+        _run("commit", "--quiet", "-m", message, "--", *new)
+
+
+def push_branch() -> None:
+    """Push the current branch to `origin`, and make it follow that branch from now on."""
+    _run("push", "--quiet", "--set-upstream", "origin", "HEAD")
 
 
 def pull() -> None:

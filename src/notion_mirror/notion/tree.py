@@ -474,6 +474,25 @@ class Walk:
         return False
 
 
+def shared_tops(client: NotionClient) -> list[dict]:
+    """Return the items at the top of the workspace.
+
+    Without any, return those whose parent isn't found, because only a sub-page can be shared.
+    """
+    found = client.post_all("/search", {})
+    ids = {parse_id(item["id"]) for item in found}
+    ids |= {parse_id(item["parent"].get("database_id") or "") for item in found}
+    return [item for item in found if _is_top_level(item)] or [
+        item for item in found if not ids & _parent_ids(item)
+    ]
+
+
+def _parent_ids(item: dict) -> set[str | None]:
+    """Return the IDs in the `parent` of an item from Search."""
+    parent = item.get("database_parent") or item["parent"]
+    return {parse_id(value) for key, value in parent.items() if key.endswith("_id")}
+
+
 def _is_top_level(item: dict) -> bool:
     """Say if an item from Search is at the top of the workspace."""
     parent = item.get("database_parent") or item["parent"]

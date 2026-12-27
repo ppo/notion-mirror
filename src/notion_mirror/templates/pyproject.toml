@@ -1,0 +1,13 @@
+# The tool that updates this mirror. `uv.lock` contains its exact version.
+
+[project]
+name = "notion-data"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["notion-mirror"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+notion-mirror = { git = "https://github.com/ppo/notion-mirror" }

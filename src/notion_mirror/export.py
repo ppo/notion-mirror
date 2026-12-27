@@ -129,7 +129,7 @@ def update(options: Options) -> Summary:
         _check_pages(state)
         state = state or {}
         if not options.dry_run:
-            _create_folders()
+            create_folders()
         if options.render_only:
             reading = _read_cache(options, state)
         else:
@@ -156,7 +156,7 @@ def _check_pages(state: dict[str, StateItem] | None) -> None:
         )
 
 
-def _create_folders() -> None:
+def create_folders() -> None:
     """Create `pages/` and `files/`. A `.gitkeep` makes Git keep them when they're empty."""
     for folder in (Path(PAGES_DIR), FILES_DIR):
         folder.mkdir(exist_ok=True)

@@ -25,7 +25,7 @@ A new data repo needs no test: `init` checks the token and the shared pages (see
     - Unknown files: moved to `quarantine/`, same name twice, new page with the same name.
     - Custom emojis: none, several, one also used as a page icon.
 - **Git tests** on temporary repos: rebase in progress, detached HEAD, leftovers of an interrupted run, user's own commits and changes kept, push rejected then rebased, conflict → rebase aborted, no remote, empty `pages/` and `files/`, case-only rename.
-- **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, missing `gh`, wrong token, no shared page.
+- **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, missing `gh`, wrong token, no shared page, public repo.
 - **Golden files:** rendering of the fixtures compared with committed expected outputs – any output change fails until the expected files are updated.
     - `tests/golden/kitchen-sink.json`: raw entries of the Kitchen Sink, sanitized. Most of the 26 simple rows are left out.
     - `tests/golden/kitchen-sink.txt`: all the files that they give, in one text.
@@ -61,3 +61,16 @@ What changes in Notion must change in the mirror, and nothing else. A script tes
 
 - Run the working copy: `uv run --project .. notion-mirror` – each run makes a commit, so `git show` displays what a code change did to the output.
 - Never run unreleased code in the real data repo.
+
+
+### On GitHub
+
+You need this test only after a change in `init`, `action.yaml`, the templates or `runners/github.py`.
+
+It has its own data repo, `.sandbox-github/` (git-ignored). With the workflow file in a data repo, the tool starts each run on GitHub (see `specs.md` – Forwarding). So `.sandbox/` can't do both.
+
+1. Push the tool. If the action changed, move the tag `github-action` too. GitHub installs both from there.
+2. Create `.sandbox-github/` with `git init`, and connect it to a private GitHub repo of your own.
+3. In this folder, link the token: `ln -s ../.sandbox/.env .env`.
+4. Run `uv run --project .. notion-mirror init`.
+5. Start a run: `uv run --project .. notion-mirror`.

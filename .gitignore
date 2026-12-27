@@ -18,8 +18,9 @@ dist/
 /.state.json
 /emojis.tsv
 
-# Development data repo (see docs/specs.md – Testing)
+# Development data repos (see docs/testing.md – Development Runs)
 .sandbox/
+.sandbox-github/
 
 # Keep example files
 !*.example
