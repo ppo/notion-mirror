@@ -223,10 +223,10 @@ def create_repo(name: str) -> None:
     run_gh("repo", "create", name, "--private", "--source=.", "--remote=origin", "--push")
 
 
-def is_private(name: str) -> bool:
-    """Say if only chosen people can see a repo."""
+def is_public(name: str) -> bool:
+    """Say if anyone can see a repo."""
     result = run_gh("repo", "view", name, "--json=visibility", "--jq=.visibility")
-    return result.strip() == "PRIVATE"
+    return result.strip() == "PUBLIC"
 
 
 def has_token(name: str) -> bool:

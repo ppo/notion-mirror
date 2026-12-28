@@ -137,11 +137,12 @@ def test_empty_folder(workspace, github, answers, capsys):
     assert "https://github.com/ppo/Notion\n" in output
 
 
-def test_again(workspace, github, answers):
-    """A second time, there's nothing to ask and nothing to change."""
+def test_again(workspace, github, answers, capsys):
+    """A second time, there's nothing to ask and nothing to change. A private repo is no problem."""
     run(["init"])
     assert run(["init"]) == 0
     assert len(github.git("Notion", "log", "--format=%s", "main")) == 1
+    assert "⚠️" not in capsys.readouterr().out
 
 
 def test_after_a_problem(workspace, github, answers, monkeypatch, capsys):
@@ -251,7 +252,7 @@ def test_public_repo(workspace, github, answers, capsys, answer, code):
     github.set(visibility="PUBLIC")
     answers[:] = [answer, "secret", "y"]
     assert run(["init"]) == code
-    assert "ppo/Notion isn't private" in capsys.readouterr().out
+    assert "⚠️ The repo is public: https://github.com/ppo/Notion\n" in capsys.readouterr().out
     assert bool(github.data["secrets"]) == (code == 0)
     assert bool(github.git("Notion", "ls-tree", "-r", "--name-only", "main")) == (code == 0)
     assert Path("pyproject.toml").exists() == (code == 0)
@@ -288,6 +289,19 @@ def test_local(workspace, machine, answers, capsys):
     assert f"schedule/{schedule}" in local.activation_command()
 
 
+def test_local_with_public_remote(workspace, http, machine, answers, capsys):
+    """A public repo is allowed, but it can be a mistake: there's a warning, no question."""
+    http.get(url__startswith="https://github.com/ppo/notes.git/").respond(
+        headers={"Content-Type": "application/x-git-upload-pack-advertisement"}
+    )
+    subprocess.run(["git", "init", "--quiet", "--initial-branch=main"], check=True)
+    url = "git@github.com:ppo/notes.git"
+    subprocess.run(["git", "remote", "add", "origin", url], check=True)
+    answers[:] = ["secret", "y"]
+    assert run(["init", "--runner", "local"]) == 0
+    assert "⚠️ The repo is public: https://github.com/ppo/notes\n" in capsys.readouterr().out
+
+
 def test_local_again(workspace, machine, answers):
     """A second time, there's nothing to ask, also without repeating the runner."""
     run(["init", "--runner", "local"])
@@ -317,8 +331,9 @@ def test_local_warnings(workspace, machine, answers, monkeypatch, capsys):
     assert "⚠️ Put `NOTION_TOKEN` in `.env`" in output
 
 
-def test_other_runner_than_before(workspace, github, answers, capsys):
+def test_other_runner_than_before(workspace, http, github, answers, capsys):
     """A data repo has one runner. To change it, the user removes the first one."""
+    http.get(url__startswith="https://github.com/").respond(401)
     run(["init"])
     assert run(["init", "--runner", "local"]) == 1
     assert "delete `.github/workflows/notion-mirror.yaml`" in capsys.readouterr().err

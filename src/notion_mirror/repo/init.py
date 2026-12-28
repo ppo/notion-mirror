@@ -66,8 +66,8 @@ def _choose_runner(wanted: str | None) -> str:
 def _init_for_github() -> None:
     """Create a data repo that GitHub updates."""
     name = github.repo_name()
-    if name and not github.is_private(name):
-        print(f"⚠️ {name} isn't private on GitHub: other people can read what you mirror")
+    if name and github.is_public(name):
+        print(f"⚠️ The repo is public: https://github.com/{name}")
         if not confirm("Are you sure you want to continue?"):
             raise InitError("stopped, nothing changed")
     token = None
@@ -99,6 +99,8 @@ def _init_for_this_machine() -> None:
     if token and not find_token():
         store_token(token)
         print(f"Notion token stored in `{ENV_FILE}`")
+    if url := git.public_url():
+        print(f"⚠️ The repo is public: {url}")
     if not git.is_ignored(ENV_FILE):
         print(f"⚠️ Add `{ENV_FILE}` to `.gitignore`: a token must never be in a commit")
     if not has_stored_token():

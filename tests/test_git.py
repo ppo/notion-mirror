@@ -4,6 +4,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import httpx
 import pytest
 
 from notion_mirror.repo import git
@@ -212,6 +213,36 @@ def test_last_change_with_former_name(remote, monkeypatch):
     write("settings.yaml", "a: 2\n")
     run_git("commit", "-a", "-m", "My Notion mirror settings")
     assert git.last_change() == datetime.fromisoformat(time)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/ppo/notion",
+        "https://user:secret@example.com/ppo/notion.git",
+        "ssh://git@example.com:22/ppo/notion.git",
+        "git@example.com:ppo/notion.git",
+    ],
+)
+def test_public_remote(http, url):
+    """A remote is public if it can be read without login. The login isn't in the address."""
+    run_git("config", "remote.origin.url", url)
+    route = http.get("https://example.com/ppo/notion.git/info/refs?service=git-upload-pack")
+    route.respond(headers={"Content-Type": "application/x-git-upload-pack-advertisement"})
+    assert git.public_url() == "https://example.com/ppo/notion"
+    route.respond(401)
+    assert git.public_url() is None
+    route.respond(html="Please log in")
+    assert git.public_url() is None
+    route.mock(side_effect=httpx.ConnectError)
+    assert git.public_url() is None
+
+
+def test_no_public_remote():
+    """Without a remote, or with one in a folder, there's nothing to ask."""
+    assert git.public_url() is None
+    run_git("config", "remote.origin.url", "/Volumes/nas/notion.git")
+    assert git.public_url() is None
 
 
 def test_conflict_between_commits(remote):

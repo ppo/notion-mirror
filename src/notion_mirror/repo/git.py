@@ -2,11 +2,14 @@
 
 import logging
 import os
+import re
 import subprocess
 import time
 from collections.abc import Iterable, Iterator
 from datetime import datetime
 from pathlib import Path
+
+import httpx
 
 from notion_mirror.repo.quarantine import QUARANTINE_DIR
 from notion_mirror.repo.state import STATE_FILE
@@ -21,6 +24,12 @@ COMMIT_PREFIX = "Notion Mirror"
 MAX_OFFLINE_SECONDS = 5 * 60
 OFFLINE_PAUSE = 10
 OFFLINE_ERROR = "Could not resolve host"  # From curl, and from ssh with “hostname”.
+
+# `https://host/path`, `ssh://git@host/path` or `git@host:path`.
+_REMOTE_URL = re.compile(
+    r"(?:(?:https?|ssh)://(?:[^@/]+@)?(?P<host>[^/:]+)(?::\d+)?/|[^@/]+@(?P<ssh_host>[^/:]+):)"
+    r"(?P<path>.+?)(?:\.git)?/?"
+)
 
 _IN_PROGRESS = {
     "rebase-merge": "rebase",
@@ -183,6 +192,23 @@ def last_change() -> datetime | None:
     )
     result = _run(*command, check=False)  # Without any commit, Git fails.
     return datetime.fromisoformat(text) if (text := _text(result)) else None
+
+
+def public_url() -> str | None:
+    """Return the address of `origin` if anyone can read it. If that's unknown, return None."""
+    remote = _text(_run("config", "--get", "remote.origin.url", check=False))
+    if not (match := _REMOTE_URL.fullmatch(remote)):
+        return None
+    url = f"https://{match['host'] or match['ssh_host']}/{match['path']}"
+    try:
+        # What Git asks first when it reads a repo, but without any login.
+        response = httpx.get(
+            f"{url}.git/info/refs?service=git-upload-pack", follow_redirects=True, timeout=10
+        )
+    except httpx.HTTPError:
+        return None
+    is_repo = "git-upload-pack" in response.headers.get("Content-Type", "")
+    return url if response.is_success and is_repo else None
 
 
 def is_ignored(path: Path) -> bool:

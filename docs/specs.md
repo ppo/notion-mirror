@@ -269,13 +269,16 @@ Steps:
 8. Finish the setup of the runner:
     - `github`:
         1. If there is no remote, offer to create a **private** GitHub repo (`gh repo create`).
-            - If there is already a remote that isn't private, warn and ask for confirmation. This check comes before step 2.
+            - If there is already a remote that's public, warn and ask for confirmation. This check comes before step 2.
         2. Push.
         3. Store the token: `gh secret set NOTION_TOKEN`. No copy stays on the machine.
     - `local`:
         1. Store the token in `.env`, unless it came from the environment.
-        2. Warn if `.env` isn't in `.gitignore`, or if the token isn't in `.env` (see Schedule).
-        3. Print the command that activates the schedule file.
+        2. If there's a remote that anyone can read, warn that the repo is public. No question: public and private are both valid.
+            - The tool asks the Git host without login. So it needs no `gh`, and works with any host.
+            - If the host doesn't answer, the tool says nothing.
+        3. Warn if `.env` isn't in `.gitignore`, or if the token isn't in `.env` (see Schedule).
+        4. Print the command that activates the schedule file.
 9. Print what's left to do.
 
 
