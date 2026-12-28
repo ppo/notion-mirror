@@ -133,7 +133,7 @@ def update(options: Options) -> Summary:
             git.pull()
         settings = load_settings()
         state = load_state()
-        _check_pages(state)
+        check_pages(state)
         state = state or {}
         if not options.dry_run:
             create_folders()
@@ -150,7 +150,7 @@ def update(options: Options) -> Summary:
             progress.start_phase("Committing and pushing")
             scope = " (selected pages)" if options.pages else ""
             duration = _duration(summary.seconds)
-            git.commit(f"Notion Mirror {tool_version()}{scope}: {changes} – {duration}")
+            git.commit(f"{git.COMMIT_PREFIX} {tool_version()}{scope}: {changes} – {duration}")
             git.push()
     return summary
 
@@ -158,9 +158,9 @@ def update(options: Options) -> Summary:
 # Before the run
 
 
-def _check_pages(state: dict[str, StateItem] | None) -> None:
+def check_pages(state: dict[str, StateItem] | None) -> None:
     """Refuse to run if the state is missing: without it, the tool doesn't know its files."""
-    if state is None and next(_visible_files(PAGES_DIR), None):
+    if state is None and next(visible_files(PAGES_DIR), None):
         raise RenderError(
             f"`{STATE_FILE}` is missing, but `{PAGES_DIR}/` isn't empty. If the file was deleted,"
             " restore it, for example from Git. Otherwise, empty the folder."
@@ -358,8 +358,8 @@ def _write(
         output[EMOJIS_TSV] = render_emojis(reading.emojis, Links(mirror, EMOJIS_TSV))
     # Compared with the files, not with the last run: so this also repairs them. The names are
     # compared too, because macOS also finds a file if the case of its name is different.
-    on_disk = {*_visible_files(PAGES_DIR), EMOJIS_TSV}
-    unknown = _unknown_files(state)
+    on_disk = {*visible_files(PAGES_DIR), EMOJIS_TSV}
+    unknown = unknown_files(state)
     changed = {
         path
         for path, text in output.items()
@@ -451,14 +451,14 @@ def _files_of(item: StateItem) -> tuple[str, ...]:
     return Item({"kind": item.type}, item.title, item.stem).files
 
 
-def _unknown_files(state: dict[str, StateItem]) -> set[str]:
+def unknown_files(state: dict[str, StateItem]) -> set[str]:
     """Return the files in `pages/` and `files/` that the tool didn't write."""
     known = {path for item in state.values() for path in _files_of(item)}
     known |= {(FILES_DIR / name).as_posix() for name in local_files().values()}
-    return {*_visible_files(PAGES_DIR), *_visible_files(FILES_DIR)} - known
+    return {*visible_files(PAGES_DIR), *visible_files(FILES_DIR)} - known
 
 
-def _visible_files(top: str | Path) -> Iterator[str]:
+def visible_files(top: str | Path) -> Iterator[str]:
     """Yield the paths of all files in a folder, except hidden ones like `.DS_Store`."""
     for folder, _, names in os.walk(top):
         yield from (Path(folder, name).as_posix() for name in names if not name.startswith("."))

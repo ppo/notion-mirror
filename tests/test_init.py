@@ -2,6 +2,8 @@
 
 import json
 import os
+import plistlib
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +13,7 @@ import pytest
 from conftest import WORKSPACE, in_block, in_page, rich_text
 
 from notion_mirror.cli import run
+from notion_mirror.runners import local
 from notion_mirror.runners.github import GitHubError
 
 GH = """
@@ -252,3 +255,115 @@ def test_public_repo(workspace, github, answers, capsys, answer, code):
     assert bool(github.data["secrets"]) == (code == 0)
     assert bool(github.git("Notion", "ls-tree", "-r", "--name-only", "main")) == (code == 0)
     assert Path("pyproject.toml").exists() == (code == 0)
+
+
+# On a machine
+
+
+@pytest.fixture(params=["darwin", "linux"])
+def machine(request, monkeypatch, github, tmp_path) -> str:
+    """A Mac or a Linux server, without access to GitHub."""
+    monkeypatch.setattr(sys, "platform", request.param)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    github.set(logged_in=False)
+    return request.param
+
+
+def committed() -> list[str]:
+    """Return the paths of all files in the last commit."""
+    command = ["git", "ls-tree", "-r", "--name-only", "HEAD"]
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout.splitlines()
+
+
+def test_local(workspace, machine, answers, capsys):
+    """Everything is created and committed, except the token. Nothing is activated."""
+    assert run(["init", "--runner", "local"]) == 0
+    schedule = "notion-mirror.Notion.plist" if machine == "darwin" else "notion-mirror.cron"
+    setup = [path for path in SETUP if not path.startswith(".github")]
+    assert committed() == sorted([*setup, f"schedule/{schedule}"])
+    assert Path(".env").read_text() == "NOTION_TOKEN=secret\n"
+    output = capsys.readouterr().out
+    assert "⚠️" not in output
+    assert output.endswith(f"To activate the daily run, once:\n\n{local.activation_command()}\n")
+    assert f"schedule/{schedule}" in local.activation_command()
+
+
+def test_local_again(workspace, machine, answers):
+    """A second time, there's nothing to ask, also without repeating the runner."""
+    run(["init", "--runner", "local"])
+    del answers[:]
+    assert run(["init"]) == 0
+    assert not Path(".github").exists()
+    assert Path(".env").read_text() == "NOTION_TOKEN=secret\n"
+
+
+def test_existing_mirror_stays_local(workspace, machine, answers):
+    """A mirror that's updated by hand doesn't move to GitHub by itself."""
+    Path(".state.json").write_text("{}")
+    assert run(["init"]) == 0
+    assert Path("schedule").exists()
+    assert not Path(".github").exists()
+
+
+def test_local_warnings(workspace, machine, answers, monkeypatch, capsys):
+    """A token of the environment isn't stored, but a schedule can't see it."""
+    monkeypatch.setenv("NOTION_TOKEN", "secret")
+    Path(".gitignore").write_text("mine\n")
+    answers[:] = ["y"]
+    assert run(["init", "--runner", "local"]) == 0
+    assert not Path(".env").exists()
+    output = capsys.readouterr().out
+    assert "⚠️ Add `.env` to `.gitignore`" in output
+    assert "⚠️ Put `NOTION_TOKEN` in `.env`" in output
+
+
+def test_other_runner_than_before(workspace, github, answers, capsys):
+    """A data repo has one runner. To change it, the user removes the first one."""
+    run(["init"])
+    assert run(["init", "--runner", "local"]) == 1
+    assert "delete `.github/workflows/notion-mirror.yaml`" in capsys.readouterr().err
+    Path(".github/workflows/notion-mirror.yaml").unlink()
+    answers[:] = ["secret", "y"]
+    assert run(["init", "--runner", "local"]) == 0
+    assert run(["init", "--runner", "github"]) == 1
+    assert "delete `schedule/`" in capsys.readouterr().err
+
+
+def in_folder(name: str, monkeypatch) -> Path:
+    """Go to a new folder with this name, and return its path."""
+    path = Path.cwd() / name
+    path.mkdir()
+    monkeypatch.chdir(path)
+    return path
+
+
+def test_launchd_file(github, monkeypatch):
+    """The file is valid, also if the path contains special characters."""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    folder = in_folder("My <Notes> & Co", monkeypatch)
+    [(path, text)] = local.setup_files().items()
+    assert path.as_posix() == "schedule/notion-mirror.My-Notes-Co.plist"
+    data = plistlib.loads(text.encode())
+    assert data["Label"] == "notion-mirror.My-Notes-Co"
+    assert data["StartCalendarInterval"] == {"Hour": 3, "Minute": 17}
+    assert data["WorkingDirectory"] == str(folder)
+    caffeinate, option, uv, *arguments = data["ProgramArguments"]
+    assert (caffeinate, option) == ("/usr/bin/caffeinate", "-i")
+    assert Path(uv).is_absolute()
+    assert arguments == ["run", "--locked", "notion-mirror"]
+    assert str(Path(uv).parent) in data["EnvironmentVariables"]["PATH"].split(":")
+    assert data["StandardOutPath"].endswith("Library/Logs/notion-mirror.My-Notes-Co.log")
+
+
+def test_cron_file(github, monkeypatch):
+    """The line has five fields and a command that a shell understands, with `%` escaped."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    folder = in_folder("It's 100%", monkeypatch)
+    [(path, text)] = local.setup_files().items()
+    assert path == local.CRON_FILE
+    line = text.splitlines()[-1]
+    assert line.startswith("17 3 * * * cd ")
+    assert "%" not in line.replace(r"\%", "")
+    words = shlex.split(line.split(maxsplit=5)[5].replace(r"\%", "%"))
+    assert words[:3] == ["cd", str(folder), "&&"]
+    assert " ".join(words[4:]) == "run --locked notion-mirror 2>&1 | logger -t notion-mirror"

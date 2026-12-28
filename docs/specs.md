@@ -162,7 +162,10 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 ├── kitchen-sink/               # test content for Notion, and its scripts (see kitchen-sink.md)
 ├── src/notion_mirror/
 │   ├── cli.py                  # entry point
-│   ├── export.py               # orchestration
+│   ├── export.py               # orchestration of a run
+│   ├── wipe.py                 # back to the initial state
+│   ├── status.py               # overview, runs on GitHub
+│   ├── prompt.py               # questions to the user
 │   ├── settings.py             # settings, token
 │   ├── notion/                 # reading Notion
 │   │   ├── client.py           # API client
@@ -187,7 +190,8 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 │   │   └── quarantine.py       # unknown files
 │   ├── runners/                # where the tool runs (see Runner Adapters)
 │   │   ├── github.py
-│   │   └── local.py
+│   │   ├── local.py
+│   │   └── schedule.py         # cron lines in words, next run
 │   ├── default-settings.yaml   # package data
 │   └── templates/              # data repo files, copied by `init` (package data)
 └── tests/
@@ -248,6 +252,8 @@ No separate test: `init` checks the token and the shared pages. If the result is
 
 `notion-mirror init [--runner github|local]` does everything that can be automated. Default runner: `github`.
 
+- A data repo that exists already keeps its runner. It's `local` if there's no workflow file, but a `schedule/` or a state file.
+- It refuses to add a second runner. The message says which file to delete first.
 - It never overwrites a file.
 - It skips the steps that are already done. So it can run again after a problem.
 
@@ -268,7 +274,8 @@ Steps:
         3. Store the token: `gh secret set NOTION_TOKEN`. No copy stays on the machine.
     - `local`:
         1. Store the token in `.env`, unless it came from the environment.
-        2. Print the command that activates the schedule file.
+        2. Warn if `.env` isn't in `.gitignore`, or if the token isn't in `.env` (see Schedule).
+        3. Print the command that activates the schedule file.
 9. Print what's left to do.
 
 
@@ -276,8 +283,14 @@ Steps:
 
 - `github`: in the workflow file.
 - `local`: `init` creates one file in `schedule/`, and never activates it itself.
-    - macOS: a launchd file (`.plist`). launchd runs a missed job when the Mac wakes up. cron doesn't.
-    - Linux: a cron file.
+    - macOS: a launchd file, `notion-mirror.<folder>.plist`. launchd runs a missed job when the Mac wakes up. cron doesn't.
+        - The name contains the folder, because each job on a Mac needs its own name.
+        - `caffeinate` keeps the Mac awake during the run.
+        - Log: `~/Library/Logs/notion-mirror.<folder>.log`
+    - Linux: a cron file, `notion-mirror.cron`.
+        - Log: `journalctl -t notion-mirror`
+    - The time is the one of the machine, not UTC.
+    - The file contains full paths, because cron and launchd don't have the `PATH` of your shell. So it's only valid for the machine where `init` created it.
     - cron and launchd don't load the variables of your shell. So `.env` is the reliable place for the token.
 - **Failed run:** nothing starts it again before the next scheduled run.
     - Nothing is lost: each run reads everything.
@@ -314,11 +327,13 @@ Commands – all run in the data repo root (see Execution for where they're exec
 - `init`: creates or completes a data repo – see Init Command.
 - `update` (default when no command is given): updates the mirror – options below.
 - `status`: overview of the data repo – see Status Command.
-- `cron`: GitHub runs of the workflow – in progress or queued (with start time), last run (end time, result), next scheduled runs. For scripting: exit `0` no run in progress, `4` run queued or in progress, `1` check impossible (the runner isn't `github`, `gh` missing or not logged in, offline).
+- `cron`: GitHub runs of the workflow – in progress or queued (with start time), last run (end time, result), next scheduled run and schedule (see Status Command). For scripting: exit `0` no run in progress, `4` run queued or in progress, `1` check impossible (the runner isn't `github`, `gh` missing or not logged in, offline).
 - `wipe`: back to the initial state. The next `update` exports everything again.
     1. Ask for confirmation, before forwarding. Inside Actions, don't ask.
-    2. Delete the content of `pages/`, `files/` and `.raw/`, `emojis.tsv` and `.state.json`. But not `quarantine/`.
-    3. Commit and push, like a run.
+    2. Check Git and the state, take the lock and pull, like a run.
+    3. Move unknown files to `quarantine/`, like a run.
+    4. Delete the content of `pages/`, `files/` and `.raw/`, `emojis.tsv` and `.state.json`. But not `quarantine/`.
+    5. Commit and push, like a run.
 
 Options of `update`:
 
@@ -343,12 +358,14 @@ Options of `update`:
 
 `notion-mirror status` – what a user wants to know at a glance. With the `github` runner, starts with `git fetch` and warns when the clone is behind (the overview describes the clone).
 
+- If GitHub can't be reached, it says so, and shows the rest.
+- Times are in the time zone of the machine, except in the schedule.
 - **Banners** (top, only when relevant):
-    - GitHub run in progress or queued; next scheduled run soon; last run ended recently.
-    - New tool release available.
+    - GitHub run in progress or queued; next scheduled run soon; last run ended recently. “Soon” and “recently” mean less than 1 h.
+    - New tool release available. Only from the first release on PyPI: before, there's nothing to compare with.
 - **Updates:**
     - Last change: last commit of the tool (a run that changes nothing makes no commit).
-    - Last run and next run: from `cron`, only with the `github` runner.
+    - Last run and next run: from `cron`, only with the `github` runner. There's no next run if the workflow is disabled on GitHub.
     - Schedule (from the workflow's `schedule` – see below).
 - **Stats:** X pages, X databases, X files (rows not shown).
 - **Tool:** installed release vs the release of the last run, settings that differ from the defaults.
@@ -357,7 +374,8 @@ Options of `update`:
     - `M H * * *` → `daily at HH:MM UTC`
     - `M H D * *` → `monthly on day D at HH:MM UTC`
     - anything else → field by field: `Day: X, Month: X, Weekday: X`, then `at HH:MM UTC` if minute and hour are plain numbers, otherwise `Hours: X, Minutes: X` – e.g. `17 3 * * 1-5` → `Day: *, Month: *, Weekday: 1-5 at 03:17 UTC`.
-    - The “next run soon” banner only for the two simple patterns (easy to compute); GitHub often starts scheduled runs late, so “soon” is approximate.
+    - If the line has a [`timezone`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), it replaces `UTC`.
+    - The next run and its banner only for the two simple patterns (easy to compute); GitHub often starts scheduled runs late, so “soon” is approximate.
 
 
 ## Reading Notion
@@ -506,6 +524,7 @@ Same code path on a machine and on GitHub (`git.py`, via the `git` CLI). Skipped
 - **Before the run:**
     - Refuse (exit `1`, clear message) if the current directory isn't the root of a Git repo, a merge, rebase or cherry-pick is in progress, or HEAD is detached.
     - `git pull --rebase --autostash` – on GitHub too: a run that waited behind another one starts from the commit of when it was triggered, not from the latest.
+    - If the remote can't be found (no network): try again for up to 5 min, like for Notion (see HTTP Client).
     - Leftovers of an interrupted run (uncommitted tool files, unpushed commit) are kept: the run brings everything to the right state.
 - **After the run:** if tool files changed → commit only them, even if other changes are staged. Then push.
     - The commit is prepared in a separate index (`GIT_INDEX_FILE`), so what the user staged stays staged.
@@ -514,6 +533,7 @@ Same code path on a machine and on GitHub (`git.py`, via the `git` CLI). Skipped
     - Files are added even if a `.gitignore` matches them: a page can have any title.
     - Without a new commit, the tool only pushes if a commit of tool files is still waiting.
     - Message: `Notion Mirror <tool release>[ (selected pages)]: N added, N updated, N moved, N deleted – <duration HH:MM:SS>`. The commit history is the run log (no run info in the state).
+    - Message of `wipe`: `Notion Mirror <tool release>: wiped`.
     - Push rejected (e.g. `settings.yaml` pushed meanwhile) → `git pull --rebase --autostash`, push again.
 - **Conflict** (before or after the run) → `git rebase --abort`, show Git's own message, exit `1`. It can only happen if something else wrote in the tool files, e.g. a run on another machine at the same time.
 - **No remote/upstream** → only commit.
@@ -943,7 +963,8 @@ Path: `<data repo>/.github/workflows/notion-mirror.yaml`
     - `schedule`: once per night (e.g. `17 3 * * *` UTC).
     - `workflow_dispatch`: a form with one field per option – also used by Forwarding.
 - **Form fields = CLI options:** each field has the name of its option. So one generic function translates in both directions, without code per option.
-    - `command`: choice, `update` or `wipe`
+    - `command`: choice, `update` (default) or `wipe`. `wipe` has no options: it fails if one is filled in.
+        - Forwarding sends it only for `wipe`, because older workflows don't have this field.
     - `pages`: text, IDs or URLs separated by spaces
     - `dry-run`, `render-only`, `force-delete`, `verbose`: checkboxes
     - A test compares the fields with the CLI options, so that they can't diverge.

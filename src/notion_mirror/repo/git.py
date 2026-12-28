@@ -1,8 +1,11 @@
 """Git in the data repo: creation, pull before a run, commit and push after it."""
 
+import logging
 import os
 import subprocess
+import time
 from collections.abc import Iterable, Iterator
+from datetime import datetime
 from pathlib import Path
 
 from notion_mirror.repo.quarantine import QUARANTINE_DIR
@@ -11,6 +14,13 @@ from notion_mirror.repo.state import STATE_FILE
 # Only these are committed. Everything else belongs to the user.
 TOOL_PATHS = ("pages", "files", "emojis.tsv", str(STATE_FILE), str(QUARANTINE_DIR))
 GITKEEP = ".gitkeep"
+# The messages of all commits of the tool start with this, except the one of `init`.
+COMMIT_PREFIX = "Notion Mirror"
+
+# A computer that just woke up has no network yet.
+MAX_OFFLINE_SECONDS = 5 * 60
+OFFLINE_PAUSE = 10
+OFFLINE_ERROR = "Could not resolve host"  # From curl, and from ssh with “hostname”.
 
 _IN_PROGRESS = {
     "rebase-merge": "rebase",
@@ -19,6 +29,8 @@ _IN_PROGRESS = {
     "CHERRY_PICK_HEAD": "cherry-pick",
 }
 
+log = logging.getLogger(__name__)
+
 
 class GitError(Exception):
     """The data repo isn't in a usable state, or a Git command failed."""
@@ -26,15 +38,20 @@ class GitError(Exception):
 
 def check() -> None:
     """Refuse to run if the current folder isn't a Git repo in a normal state."""
-    root = _run("rev-parse", "--show-toplevel", check=False)
-    if root.returncode or not Path(_text(root)).samefile(Path.cwd()):
-        raise GitError("this folder isn't the root of a Git repo")
+    check_root()
     for name, action in _IN_PROGRESS.items():
         if _git_path(name).exists():
             raise GitError(f"a {action} is in progress: finish or abort it first")
     if _run("symbolic-ref", "--quiet", "HEAD", check=False).returncode:
         raise GitError("HEAD is detached: switch to a branch first")
     _check_conflicts()
+
+
+def check_root() -> None:
+    """Refuse any other folder than the root of a Git repo."""
+    root = _run("rev-parse", "--show-toplevel", check=False)
+    if root.returncode or not Path(_text(root)).samefile(Path.cwd()):
+        raise GitError("this folder isn't the root of a Git repo")
 
 
 def create() -> None:
@@ -59,12 +76,23 @@ def pull() -> None:
     """Get the commits of the remote, if there's one. The local ones come after them."""
     if not _has_upstream():
         return
-    try:
-        _run("pull", "--rebase", "--autostash", "--quiet")
-    except GitError:
-        if any(_git_path(name).exists() for name in ("rebase-merge", "rebase-apply")):
-            _run("rebase", "--abort")
-        raise
+    offline_since: float | None = None
+    while True:
+        try:
+            _run("pull", "--rebase", "--autostash", "--quiet")
+            break
+        except GitError as error:
+            if any(_git_path(name).exists() for name in ("rebase-merge", "rebase-apply")):
+                _run("rebase", "--abort")
+            if OFFLINE_ERROR not in str(error):
+                raise
+            now = time.monotonic()
+            if offline_since is None:
+                offline_since = now
+                log.warning("No connection to the Git remote, trying again for some minutes")
+            if now - offline_since > MAX_OFFLINE_SECONDS:
+                raise
+            time.sleep(OFFLINE_PAUSE)
     _check_conflicts()  # Git only warns if the local changes conflict with the new commits.
 
 
@@ -134,6 +162,34 @@ def unpushed() -> bool:
     if _text(_run("status", "--porcelain")):
         return True
     return _has_upstream() and _text(_run("rev-list", "--count", "@{upstream}..HEAD")) != "0"
+
+
+def commits_behind() -> int:
+    """Ask the remote, and return the number of its commits that aren't here."""
+    if not _has_upstream():
+        return 0
+    _run("fetch", "--quiet")
+    return int(_text(_run("rev-list", "--count", "HEAD..@{upstream}")))
+
+
+def last_change() -> datetime | None:
+    """Return the time of the last commit of the tool, or None if there's none yet."""
+    command = (
+        "log",
+        "-1",
+        "--format=%cI",
+        f"--grep=^{COMMIT_PREFIX} ",
+        "--regexp-ignore-case",  # Older commits say “Notion mirror”.
+    )
+    result = _run(*command, check=False)  # Without any commit, Git fails.
+    return datetime.fromisoformat(text) if (text := _text(result)) else None
+
+
+def is_ignored(path: Path) -> bool:
+    """Say if a `.gitignore` keeps a file out of the commits."""
+    # This command refuses the literal paths of `_run`.
+    env = {"GIT_LITERAL_PATHSPECS": "0"}
+    return _run("check-ignore", "--quiet", str(path), env=env, check=False).returncode == 0
 
 
 def _check_conflicts() -> None:

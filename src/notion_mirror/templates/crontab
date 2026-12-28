@@ -1,0 +1,3 @@
+# Notion Mirror, $folder: updates the mirror every day, in the time of this machine.
+# To see what the runs say: journalctl -t notion-mirror
+17 3 * * * cd $quoted_folder && $quoted_uv run --locked notion-mirror 2>&1 | logger -t notion-mirror

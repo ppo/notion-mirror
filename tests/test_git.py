@@ -1,6 +1,7 @@
 """Git commands on real temporary repos."""
 
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -160,6 +161,57 @@ def test_push_what_an_interrupted_run_left(remote):
     git.commit("Tool")
     git.push()
     assert run_git("log", "origin/main", "--format=%s").splitlines() == ["Tool", "Mine", "First"]
+
+
+def test_no_network_yet(remote, monkeypatch):
+    """After waking up, a computer needs some time to find the remote."""
+    push_from(remote, "settings.yaml", "a: 2\n")
+    origin = run_git("remote", "get-url", "origin")
+    run_git("remote", "set-url", "origin", "/nowhere")
+    # Another error that needs no network, neither here nor on GitHub.
+    monkeypatch.setattr(git, "OFFLINE_ERROR", "not appear to be a git repository")
+    pauses = []
+
+    def wait(seconds: float) -> None:
+        """Get the network back at the second pause."""
+        pauses.append(seconds)
+        if len(pauses) == 2:
+            run_git("remote", "set-url", "origin", origin)
+
+    monkeypatch.setattr(git.time, "sleep", wait)
+    git.pull()
+    assert pauses == [git.OFFLINE_PAUSE] * 2
+    assert Path("settings.yaml").read_text() == "a: 2\n"
+    run_git("remote", "set-url", "origin", "/nowhere")
+    monkeypatch.setattr(git, "MAX_OFFLINE_SECONDS", -1)
+    with pytest.raises(GitError, match="not appear"):
+        git.pull()
+
+
+def test_commits_behind_and_last_change(remote):
+    """Only the commits of the remote count as behind, and only those of the tool as change."""
+    assert git.last_change() is None
+    write("pages/A.md", "new\n")
+    git.commit(f"{git.COMMIT_PREFIX} 1.0: 1 updated")
+    changed = git.last_change()
+    assert changed is not None
+    assert git.commits_behind() == 0
+    push_from(remote, "settings.yaml", "a: 2\n")
+    push_from(remote, "settings.yaml", "a: 3\n")
+    assert git.commits_behind() == 2
+    assert git.last_change() == changed
+
+
+def test_last_change_with_former_name(remote, monkeypatch):
+    """Older commits of the tool have another capitalization. Those of the user don't count."""
+    time = "2026-12-26T12:00:00+01:00"
+    monkeypatch.setenv("GIT_COMMITTER_DATE", time)
+    write("pages/A.md", "new\n")
+    git.commit("Notion mirror 0.1.0: 1 updated")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    write("settings.yaml", "a: 2\n")
+    run_git("commit", "-a", "-m", "My Notion mirror settings")
+    assert git.last_change() == datetime.fromisoformat(time)
 
 
 def test_conflict_between_commits(remote):

@@ -6,9 +6,14 @@ on:
   schedule:
     # The time is in UTC. GitHub is often late, above all at full hours.
     - cron: "17 3 * * *"
-  # Each field has the name of an option of `notion-mirror update`.
+  # The other fields have the names of the options of `notion-mirror update`.
   workflow_dispatch:
     inputs:
+      command:
+        description: "“wipe” deletes the whole mirror. It has no options"
+        type: choice
+        options: [update, wipe]
+        default: update
       pages:
         description: "Only these pages, with everything below them (IDs or URLs, separated by spaces)"
         type: string

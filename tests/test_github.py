@@ -58,12 +58,14 @@ def set_remote(url: str) -> None:
 
 
 def test_fields_are_the_options():
-    """The form has one field per option of `update`, so that they can't diverge."""
+    """The form has one field per option of `update`, and the commands that GitHub can run."""
     # YAML reads the key `on` as a boolean.
     triggers = yaml.safe_load(TEMPLATES.joinpath("workflow.yaml").read_text())[True]
     options = vars(cli._parse([]))
     del options["command"]
     fields = triggers["workflow_dispatch"]["inputs"]
+    command = fields.pop("command")
+    assert (command["options"], command["default"]) == (["update", "wipe"], "update")
     assert set(fields) == {name.replace("_", "-") for name in options}
     for name, value in options.items():
         expected = "boolean" if isinstance(value, bool) else "string"
@@ -98,6 +100,17 @@ def test_form_in_both_directions(monkeypatch):
     }
     monkeypatch.setenv(FORM_VARIABLE, json.dumps(form))
     assert vars(cli._parse(arguments_from_form())) == {"command": "update", **options}
+
+
+def test_command_in_the_form(monkeypatch):
+    """The form can give the command. `wipe` refuses the options of `update`."""
+    monkeypatch.setenv(FORM_VARIABLE, '{"command": "update", "dry-run": true}')
+    assert arguments_from_form() == ["update", "--dry-run"]
+    monkeypatch.setenv(FORM_VARIABLE, json.dumps(to_form({"command": "wipe"})))
+    assert arguments_from_form() == ["wipe"]
+    monkeypatch.setenv(FORM_VARIABLE, '{"command": "wipe", "dry-run": true}')
+    with pytest.raises(SystemExit):
+        cli._parse(arguments_from_form())
 
 
 @pytest.mark.parametrize("form", ["", "null", "{}", '{"pages": "", "dry-run": false}'])

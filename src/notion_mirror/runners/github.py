@@ -5,17 +5,19 @@ import os
 import re
 import subprocess
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+import yaml
+
+from notion_mirror.runners.schedule import Schedule
 from notion_mirror.settings import TOKEN_NAME
 
 WORKFLOW_FILE = Path(".github/workflows/notion-mirror.yaml")
-# Template → file in the data repo.
-TEMPLATES = {
-    "workflow.yaml": WORKFLOW_FILE,
-    "dependabot.yml": Path(".github/dependabot.yml"),
-}
+DEPENDABOT_FILE = Path(".github/dependabot.yml")
 # `action.yaml` gives the values of the workflow's form in this variable.
 FORM_VARIABLE = "NOTION_MIRROR_FORM"
 
@@ -28,12 +30,41 @@ class GitHubError(Exception):
     """GitHub can't do what's needed."""
 
 
+@dataclass(frozen=True)
+class Run:
+    """A run of the workflow. `end` and `result` are None as long as it isn't finished."""
+
+    status: str  # "in_progress", "queued", "pending"…
+    start: datetime
+    end: datetime | None
+    result: str | None  # "success", "failure", "cancelled"…
+    url: str
+
+
+@dataclass(frozen=True)
+class Runs:
+    """What GitHub knows about the runs."""
+
+    active: list[Run]  # In progress or waiting, the oldest one first.
+    last: Run | None
+    is_enabled: bool  # GitHub or the user can disable a workflow: then it has no next run.
+
+
 # Which runner
 
 
 def is_runner() -> bool:
     """Say if GitHub runs the tool for this data repo."""
     return WORKFLOW_FILE.exists()
+
+
+def setup_files() -> dict[Path, str]:
+    """Return the files that `init` creates for this runner: their text by path."""
+    templates = files("notion_mirror").joinpath("templates")
+    return {
+        WORKFLOW_FILE: templates.joinpath("workflow.yaml").read_text("utf-8"),
+        DEPENDABOT_FILE: templates.joinpath("dependabot.yml").read_text("utf-8"),
+    }
 
 
 def is_running() -> bool:
@@ -49,7 +80,10 @@ def to_form(options: Mapping[str, Any]) -> dict[str, str]:
     form = {}
     for name, value in options.items():
         if value:
-            text = " ".join(value) if isinstance(value, list) else json.dumps(value)
+            if isinstance(value, list):
+                text = " ".join(value)
+            else:
+                text = value if isinstance(value, str) else json.dumps(value)
             form[name.replace("_", "-")] = text
     return form
 
@@ -57,9 +91,11 @@ def to_form(options: Mapping[str, Any]) -> dict[str, str]:
 def arguments_from_form() -> list[str]:
     """Return the values of the form as arguments. A scheduled run has none."""
     form = json.loads(os.environ.get(FORM_VARIABLE) or "null") or {}
+    command = [form.pop("command")] if form.get("command") else []
     pages = (form.pop("pages", None) or "").split()
     # The API gives texts, the page of the workflow gives booleans.
-    return [f"--{name}" for name, value in form.items() if value in (True, "true")] + pages
+    options = [f"--{name}" for name, value in form.items() if value in (True, "true")]
+    return command + options + pages
 
 
 # Runs
@@ -67,9 +103,7 @@ def arguments_from_form() -> list[str]:
 
 def start_run(options: Mapping[str, Any]) -> str:
     """Start the workflow with the given options. Return the URL of its runs."""
-    name = repo_name()
-    if not name:
-        raise GitHubError("this data repo isn't on GitHub yet: run `notion-mirror init`")
+    name = _existing_repo_name()
     url = f"https://github.com/{name}/actions/workflows/{WORKFLOW_FILE.name}"
     fields = [f"--raw-field={field}={value}" for field, value in to_form(options).items()]
     try:
@@ -77,6 +111,43 @@ def start_run(options: Mapping[str, Any]) -> str:
     except GitHubError as error:
         raise GitHubError(f"{error}\nTo start the run by hand: {url}") from error
     return url
+
+
+def get_runs() -> Runs:
+    """Ask GitHub for the current runs, the last one, and if there will be others."""
+    path = f"repos/{_existing_repo_name()}/actions/workflows/{WORKFLOW_FILE.name}"
+    fields = "status, conclusion, run_started_at, updated_at, html_url"
+    answer = run_gh("api", f"{path}/runs", f"--jq=[.workflow_runs[] | {{{fields}}}]")
+    runs = [_to_run(run) for run in json.loads(answer)]
+    active = sorted((run for run in runs if not run.end), key=lambda run: run.start)
+    last = max((run for run in runs if run.end), key=lambda run: run.end, default=None)
+    state = run_gh("api", path, "--jq=.state").strip()
+    return Runs(active, last, is_enabled=state == "active")
+
+
+def _to_run(data: dict[str, str]) -> Run:
+    """Return a run from an answer of the API."""
+    is_finished = data["status"] == "completed"
+    return Run(
+        data["status"],
+        datetime.fromisoformat(data["run_started_at"]),
+        # The API has no field for the end. A finished run doesn't change anymore.
+        datetime.fromisoformat(data["updated_at"]) if is_finished else None,
+        data["conclusion"],
+        data["html_url"],
+    )
+
+
+def schedules() -> list[Schedule]:
+    """Return when GitHub starts the workflow, from its file."""
+    try:
+        workflow = yaml.safe_load(WORKFLOW_FILE.read_text("utf-8"))
+        # YAML reads the key `on` as a boolean, unless it has quotes.
+        triggers = workflow.get(True) or workflow["on"]
+        lines = triggers.get("schedule") or []
+        return [Schedule(line["cron"], line.get("timezone", "UTC")) for line in lines]
+    except (AttributeError, KeyError, TypeError, yaml.YAMLError) as error:
+        raise GitHubError(f"`{WORKFLOW_FILE}` isn't a valid workflow: {error!r}") from error
 
 
 def add_to_summary(
@@ -138,6 +209,13 @@ def repo_name() -> str | None:
     if match := _REMOTE_URL.fullmatch(url):
         return match["name"]
     raise GitHubError(f"the remote `origin` isn't on GitHub: {url}")
+
+
+def _existing_repo_name() -> str:
+    """Return the `<owner>/<name>` of the data repo, which must be on GitHub."""
+    if name := repo_name():
+        return name
+    raise GitHubError("this data repo isn't on GitHub yet: run `notion-mirror init`")
 
 
 def create_repo(name: str) -> None:

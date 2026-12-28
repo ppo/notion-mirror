@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 from notion_mirror.repo.cache import write_atomically
 
@@ -39,15 +40,25 @@ class StateItem:
 
 def load_state() -> dict[str, StateItem] | None:
     """Return the items of the last run by ID, or None if there's no state yet."""
-    if not STATE_FILE.exists():
+    if (data := _read()) is None:
         return None
-    data = json.loads(STATE_FILE.read_text("utf-8"))
     if data["versions"]["state"] > STATE_VERSION:
         raise StateError(
             f"`{STATE_FILE}` was written by a newer version of the tool"
             f" ({data['versions']['tool']}): upgrade the tool"
         )
     return {item_id: StateItem(**item) for item_id, item in data["items"].items()}
+
+
+def last_tool_version() -> str | None:
+    """Return the release of the tool that wrote the state, or None if there's no state yet."""
+    data = _read()
+    return data["versions"]["tool"] if data else None
+
+
+def _read() -> dict[str, Any] | None:
+    """Return the content of the state file, or None if it doesn't exist."""
+    return json.loads(STATE_FILE.read_text("utf-8")) if STATE_FILE.exists() else None
 
 
 def save_state(items: Mapping[str, StateItem]) -> None:

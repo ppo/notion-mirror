@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections.abc import Iterator
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -22,8 +23,7 @@ class SettingsError(Exception):
 
 def load_settings() -> dict[str, Any]:
     """Return the default settings, overridden by the data repo's `settings.yaml`."""
-    default_text = files("notion_mirror").joinpath("default-settings.yaml").read_text("utf-8")
-    settings = _merge(yaml.safe_load(default_text), {})
+    settings = _load_defaults()
     default_replacements = settings["naming"]["replacements"]
     if SETTINGS_FILE.exists():
         try:
@@ -35,6 +35,31 @@ def load_settings() -> dict[str, Any]:
     naming["replacements"] = _replacement_rules(naming["replacements"], default_replacements)
     _check_reserved(naming["reserved"])
     return settings
+
+
+def changed_settings() -> dict[str, tuple[Any, Any]]:
+    """Return the value and the default of each setting that differs from its default, by path."""
+    defaults = dict(_flatten(_load_defaults()))
+    return {
+        path: (value, defaults[path])
+        for path, value in _flatten(load_settings())
+        if value != defaults[path]
+    }
+
+
+def _load_defaults() -> dict[str, Any]:
+    """Return the default settings."""
+    text = files("notion_mirror").joinpath("default-settings.yaml").read_text("utf-8")
+    return _merge(yaml.safe_load(text), {})
+
+
+def _flatten(settings: dict[str, Any], prefix: str = "") -> Iterator[tuple[str, Any]]:
+    """Yield the path and the value of each setting."""
+    for key, value in settings.items():
+        if isinstance(value, dict):
+            yield from _flatten(value, f"{prefix}{key}.")
+        else:
+            yield f"{prefix}{key}", value
 
 
 def _replacement_rules(rules: list, defaults: list) -> list[list[str]]:
@@ -90,6 +115,20 @@ def load_token() -> str:
 def find_token() -> str | None:
     """Return the Notion token, or None if there's none."""
     return _read_env_file().get(TOKEN_NAME) or os.environ.get(TOKEN_NAME)
+
+
+def has_stored_token() -> bool:
+    """Say if the Notion token is in `.env`, where also a scheduled run finds it."""
+    return bool(_read_env_file().get(TOKEN_NAME))
+
+
+def store_token(token: str) -> None:
+    """Add the Notion token to `.env`. If the file is new, only the user can read it."""
+    ENV_FILE.touch(mode=0o600)
+    text = ENV_FILE.read_text("utf-8")
+    separator = "\n" if text and not text.endswith("\n") else ""
+    with ENV_FILE.open("a", encoding="utf-8") as file:
+        file.write(f"{separator}{TOKEN_NAME}={token}\n")
 
 
 def _read_env_file() -> dict[str, str]:
