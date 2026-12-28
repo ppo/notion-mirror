@@ -79,3 +79,45 @@ All content = A-Z. A run is interrupted after E, and A-E is completely saved. Th
 **Decision:** 🤠 probably too complicated for what it’s worth. Keep it for later.
 
 **Revisit:** if runs are regularly interrupted before the end, or get close to the 6 h of GitHub.
+
+
+## ✅ Write File Paths From the Root
+
+### Initial Idea
+
+`pages/Shared/Databases/Renamed Database.tsv` contains `../../../files/filename.png`. That kind of path is ugly, because it leads to another root. Can we write it from the root, like `/files/filename.png` or `@/files/filename.png`?
+
+- **Doubt:** it probably doesn’t work in regular Markdown editors and previewers.
+
+
+### Notes
+
+**Today:** all paths are relative to the file that contains them, in Markdown, TSV and front matter.
+
+**Where does `/files/…` work?**
+
+| Tool                          | `/files/…`                                              | `@/files/…` |
+| ----------------------------- | ------------------------------------------------------- | ----------- |
+| GitHub                        | Yes, from the root of the repo                          | No          |
+| VS Code, editor and preview   | Yes, if the data repo is the open folder                | No          |
+| Obsidian                      | Yes according to users, if the data repo is the vault   | No          |
+| Simple Markdown previewers    | No, they look at the root of the disk                   | No          |
+| TSV and front matter          | Nothing makes these paths clickable, so nothing to lose | Same        |
+
+- `@/` is a convention of JavaScript projects, not of Markdown.
+
+**Advantages of `/files/…`:**
+
+- The path of a file is the same everywhere. So one search finds all pages that use it.
+- When a page moves, its links to files don’t change. The Git diff is smaller.
+
+**Drawbacks:**
+
+- Images don’t show in simple previewers, or in VS Code when another folder is open.
+- AI can read `/files/…` as a path from the root of the disk. The `CLAUDE.md` of the data repo must explain it in one sentence.
+
+**Links between pages:** better relative. They usually lead to something close, so they’re short. From the root, each row of a TSV would repeat the full path of its database in `_file`.
+
+**Claude’s advice:** one rule for Markdown, TSV and front matter. A path that stays in `pages/` is relative. A path that leads to `files/` starts from the root: `/files/filename.png`.
+
+**Decision:** 🤠 approved, with this rule.
