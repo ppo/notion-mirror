@@ -279,7 +279,7 @@ Steps:
             - The tool asks the Git host without login. So it needs no `gh`, and works with any host.
             - If the host doesn't answer, the tool says nothing.
         3. Warn if `.env` isn't in `.gitignore`, or if the token isn't in `.env` (see Schedule).
-9. With `--schedule`: create the schedule file (see Schedule).
+9. With `--schedule`: create the schedule file (see Schedule). Warn if `.gitignore` doesn't contain it.
 10. Print what's left to do.
     - With `--schedule`: the command that activates the schedule file.
     - With `local`, without `--schedule`: say that nothing starts by itself, and name the option.
@@ -290,6 +290,7 @@ Steps:
 - `github`: in the workflow file. But GitHub can start a run hours late, or not at all.
     - So a machine can be a second trigger, with a schedule file.
 - `local`: only with a schedule file.
+- User guide: `schedule.md`.
 - **Schedule file:** one file, for launchd on macOS or for cron on Linux.
     - Only `init --schedule` creates it, with both runners, in the root of the data repo.
     - `init` never activates it, but prints the command that does.
@@ -369,7 +370,7 @@ Options of `update`:
         - Also if some pages couldn't be read. Otherwise, one unreadable page would make each start a full update.
         - Not after a fatal error or an interruption: the next start tries again.
         - Not with `PAGE`, `--dry-run` or `--render-only`.
-    - If the time is unknown, everything is updated.
+    - If the time is unknown or in the future, everything is updated.
 - `--dry-run`: read Notion, then print the plan (added/updated/moved/deleted). Change nothing in the mirror, and download no files. The next run reads everything again.
 - `--render-only`: re-render everything in scope from the raw cache + state, **no API calls** (e.g. after a converter change). Missing cache entries are reported, not fetched. An entry whose `last_edited_time` is older than in the state counts as missing: another machine has exported a newer version. Same for files not downloaded yet (e.g. after raising `settings.files.max_size_mb`): their cached links have expired, so they're reported, not downloaded.
     - After an interrupted run, `.raw/` contains old and new content. The tool renders both, with a warning. The next run corrects it.
@@ -988,8 +989,9 @@ Data repos use it with the tag `github-action`. When the action changes, we move
 - Steps:
     1. `astral-sh/setup-uv`.
     2. Set the Git identity to `github-actions[bot]`.
-    3. Restore the raw cache (`actions/cache`). Save it at the end of the job, also after a run with errors: `--auto` needs the time of the last full update.
+    3. Restore the raw cache (`actions/cache`).
     4. Run `uv run --locked notion-mirror` with the options (pulls, commits and pushes itself – see Git Integration). Any exit code other than `0` fails the job.
+    5. Save the raw cache, also after a run with errors: `--auto` needs the time of the last full update. Not after a cancelled run.
 - Action versions (`setup-uv`, `cache`, `checkout`): latest major at implementation time.
 
 
@@ -1010,7 +1012,8 @@ Path: `<data repo>/.github/workflows/notion-mirror.yaml`
 - `permissions: contents: write`; `concurrency: { group: notion-mirror, queue: max }`.
     - No `timeout-minutes`: [GitHub's limit](https://docs.github.com/en/actions/reference/limits) of 6 h applies. That's ≈ 60,000 API calls.
     - `queue: max`: runs wait for each other. By default, GitHub cancels a waiting run when a newer one arrives.
-- Steps: `actions/checkout` → `uses: ppo/notion-mirror@github-action` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. A scheduled run has no form values: the tool then uses `--auto`.
+- Steps: `actions/checkout` → `uses: ppo/notion-mirror@github-action` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. For a scheduled run, the tool uses `--auto` by itself.
+    - It recognizes this run by `GITHUB_EVENT_NAME`, not by the missing form values. So a run started by hand can never be skipped by mistake.
 - **Failure notification:** built into GitHub, no code. A run with errors fails the job → GitHub notifies by email/web (setting: notify only for failed workflows). Notifications of scheduled workflows go to the user who created the workflow or last changed its `schedule`. Re-run manually via `workflow_dispatch`. Ref: https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs
 
 

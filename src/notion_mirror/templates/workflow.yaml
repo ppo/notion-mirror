@@ -17,6 +17,9 @@ on:
       pages:
         description: "Only these pages, with everything below them (IDs or URLs, separated by spaces)"
         type: string
+      auto:
+        description: "Only if the last full update is about a day old"
+        type: boolean
       dry-run:
         description: "Only show what would change"
         type: boolean

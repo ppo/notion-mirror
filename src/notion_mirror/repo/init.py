@@ -26,6 +26,7 @@ from notion_mirror.settings import (
     store_token,
 )
 
+PYPROJECT = Path("pyproject.toml")
 UV_LOCK = Path("uv.lock")
 GITHUB, LOCAL = RUNNERS = ("github", "local")
 
@@ -34,14 +35,27 @@ class InitError(Exception):
     """The data repo can't be created."""
 
 
-def init(runner: str | None = None) -> None:
+def init(runner: str | None = None, with_schedule: bool = False) -> None:
     """Create a data repo in the current folder, or complete it. Never overwrite a file."""
     runner = _choose_runner(runner)
     _check_programs(runner)
     if runner == GITHUB:
-        _init_for_github()
+        place = _init_for_github()
+        hints = [
+            f"The mirror is updated every night. To change the time: `{github.WORKFLOW_FILE}`",
+            "To start the first run now: `uv run notion-mirror`",
+            "To get an email when a run fails: https://github.com/settings/notifications",
+        ]
     else:
-        _init_for_this_machine()
+        place = _init_for_this_machine()
+        hints = ["To start the first run now: `uv run notion-mirror`"]
+        if not with_schedule and not local.active_file().exists():
+            command = "uv run notion-mirror init --schedule"
+            hints.append(f"Nothing starts by itself. To create a schedule: `{command}`")
+    if with_schedule:
+        _create_schedule()
+        hints.append(f"To activate the schedule, once:\n\n{local.activation_command()}")
+    print("\n- ".join([f"\nReady: {place}", *hints]))
 
 
 def _choose_runner(wanted: str | None) -> str:
@@ -53,18 +67,18 @@ def _choose_runner(wanted: str | None) -> str:
                 f" `{github.WORKFLOW_FILE}`"
             )
         return GITHUB
-    if local.is_set_up() and wanted == GITHUB:
-        raise InitError(
-            "this data repo is updated on a machine. To change that, deactivate the schedule there,"
-            f" and delete `{local.SCHEDULE_DIR}/`"
-        )
-    # A mirror without the file of a runner is updated by hand, on a machine.
-    has_mirror = local.is_set_up() or STATE_FILE.exists()
-    return wanted or (LOCAL if has_mirror else GITHUB)
+    return wanted or (LOCAL if _is_data_repo() else GITHUB)
 
 
-def _init_for_github() -> None:
-    """Create a data repo that GitHub updates."""
+def _is_data_repo() -> bool:
+    """Say if this folder has a mirror, or a project with the tool."""
+    if STATE_FILE.exists():
+        return True
+    return PYPROJECT.exists() and "notion-mirror" in PYPROJECT.read_text("utf-8")
+
+
+def _init_for_github() -> str:
+    """Create a data repo that GitHub updates. Return its URL."""
     name = github.repo_name()
     if name and github.is_public(name):
         print(f"⚠️ The repo is public: https://github.com/{name}")
@@ -82,20 +96,13 @@ def _init_for_github() -> None:
     if token:
         github.store_token(name, token)
         print(f"Notion token stored on GitHub, as the secret `{TOKEN_NAME}`")
-    print(
-        f"\nReady: https://github.com/{name}\n"
-        f"- The mirror is updated every night. To change the time: `{github.WORKFLOW_FILE}`\n"
-        "- To start the first run now: `uv run notion-mirror`\n"
-        "- To get an email when a run fails: https://github.com/settings/notifications"
-    )
+    return f"https://github.com/{name}"
 
 
-def _init_for_this_machine() -> None:
-    """Create a data repo that this machine updates."""
-    schedule = local.setup_files()
-    is_done = find_token() and all(path.exists() for path in schedule)
-    token = None if is_done else _ask_token()
-    _create_data_repo(schedule)
+def _init_for_this_machine() -> str:
+    """Create a data repo that this machine updates. Return its path."""
+    token = None if _is_data_repo() and find_token() else _ask_token()
+    _create_data_repo({})
     if token and not find_token():
         store_token(token)
         print(f"Notion token stored in `{ENV_FILE}`")
@@ -105,12 +112,17 @@ def _init_for_this_machine() -> None:
         print(f"⚠️ Add `{ENV_FILE}` to `.gitignore`: a token must never be in a commit")
     if not has_stored_token():
         print(f"⚠️ Put `{TOKEN_NAME}` in `{ENV_FILE}`: the schedule can't see your environment")
-    print(
-        f"\nReady: {Path.cwd()}\n"
-        "- To start the first run now: `uv run notion-mirror`\n"
-        f"- To change the time of the daily run: `{next(iter(schedule))}`\n"
-        f"- To activate the daily run, once:\n\n{local.activation_command()}"
-    )
+    return str(Path.cwd())
+
+
+def _create_schedule() -> None:
+    """Create the file that makes this machine start the tool. Only the user can activate it."""
+    path = local.schedule_file()
+    if not path.exists():
+        path.write_text(local.schedule_text(), "utf-8")
+        print(f"Created `{path}`")
+    if not git.is_ignored(path):
+        print(f"⚠️ Add `/{path}` to `.gitignore`: it's only valid for this machine")
 
 
 def _create_data_repo(runner_files: dict[Path, str]) -> None:
@@ -163,7 +175,7 @@ def _create_files(runner_files: dict[Path, str]) -> list[str]:
     templates = files("notion_mirror").joinpath("templates")
     targets = {
         Path(".gitignore"): templates.joinpath("gitignore").read_text("utf-8"),
-        Path("pyproject.toml"): templates.joinpath("pyproject.toml").read_text("utf-8"),
+        PYPROJECT: templates.joinpath(PYPROJECT.name).read_text("utf-8"),
         **runner_files,
     }
     for path, text in targets.items():

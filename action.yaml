@@ -6,7 +6,7 @@ inputs:
     description: Token of the Notion integration
     required: true
   options:
-    description: Values of the workflow's form, as JSON. Without them, everything is updated.
+    description: Values of the workflow's form, as JSON. A scheduled run has none.
     default: ""
 
 outputs:
@@ -36,10 +36,11 @@ runs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-    # What the last runs read from Notion. A new key each time, because GitHub never replaces an
-    # entry. It's only saved after a run without errors.
+    # What the last runs read from Notion, and when. A new key each time, because GitHub never
+    # replaces an entry.
     - name: Restore Raw Cache
-      uses: actions/cache@v6
+      id: cache
+      uses: actions/cache/restore@v6
       with:
         path: .raw
         key: notion-raw-${{ github.run_id }}-${{ github.run_attempt }}
@@ -53,3 +54,10 @@ runs:
         NOTION_TOKEN: ${{ inputs.token }}
         NOTION_MIRROR_FORM: ${{ inputs.options }}
       run: uv run --locked notion-mirror
+    # Also after a run with errors: `--auto` needs the time of the last full update.
+    - name: Save Raw Cache
+      if: ${{ !cancelled() }}
+      uses: actions/cache/save@v6
+      with:
+        path: .raw
+        key: ${{ steps.cache.outputs.cache-primary-key }}

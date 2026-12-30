@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from conftest import WORKSPACE, make_id, short_id
 
 from notion_mirror import cli
 from notion_mirror.cli import run
+from notion_mirror.repo.cache import save_last_full_update
 from notion_mirror.runners import github
 from notion_mirror.runners.github import FORM_VARIABLE, GitHubError, arguments_from_form, to_form
 from notion_mirror.settings import TOKEN_NAME
@@ -54,6 +56,12 @@ def set_remote(url: str) -> None:
     subprocess.run(["git", "config", "remote.origin.url", url], check=True)
 
 
+def action_steps() -> dict[str, dict]:
+    """Return the steps of the action, by ID or name."""
+    steps = yaml.safe_load(ACTION.read_text())["runs"]["steps"]
+    return {step.get("id", step["name"]): step for step in steps}
+
+
 # Form
 
 
@@ -81,10 +89,19 @@ def test_workflow_gives_the_inputs_of_the_action():
 
 
 def test_action_sets_the_variables_of_the_code():
-    """The last step of the action runs the tool, with exactly the variables that it reads."""
-    step = yaml.safe_load(ACTION.read_text())["runs"]["steps"][-1]
+    """The action runs the tool, with exactly the variables that it reads."""
+    step = action_steps()["update"]
     assert step["run"] == "uv run --locked notion-mirror"
     assert set(step["env"]) == {TOKEN_NAME, FORM_VARIABLE}
+
+
+def test_action_saves_the_cache_after_errors():
+    """`--auto` needs the time of the last full update, also if some pages couldn't be read."""
+    *_, restore, update, save = action_steps().values()
+    assert update["id"] == "update"
+    assert save["if"] == "${{ !cancelled() }}"
+    assert save["with"]["path"] == restore["with"]["path"] == ".raw"
+    assert save["with"]["key"] == f"${{{{ steps.{restore['id']}.outputs.cache-primary-key }}}}"
 
 
 def test_form_in_both_directions(monkeypatch):
@@ -115,9 +132,12 @@ def test_command_in_the_form(monkeypatch):
 
 @pytest.mark.parametrize("form", ["", "null", "{}", '{"pages": "", "dry-run": false}'])
 def test_empty_form(monkeypatch, form):
-    """A scheduled run, or a form with nothing filled in, updates everything."""
+    """A form with nothing filled in updates everything. A scheduled run uses `--auto`."""
     monkeypatch.setenv(FORM_VARIABLE, form)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
     assert arguments_from_form() == []
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    assert arguments_from_form() == ["--auto"]
 
 
 # Runs
@@ -158,11 +178,23 @@ def test_outputs(notion, outputs, monkeypatch):
         "moved": "0",
         "deleted": "0",
     }
-    action = yaml.safe_load(ACTION.read_text())
-    assert action["runs"]["steps"][-1]["id"] == "update"
-    assert {name: output["value"] for name, output in action["outputs"].items()} == {
+    declared = yaml.safe_load(ACTION.read_text())["outputs"]
+    assert {name: output["value"] for name, output in declared.items()} == {
         name: f"${{{{ steps.update.outputs.{name} }}}}" for name in values
     }
+
+
+def test_too_early_on_github(notion, on_github, outputs, monkeypatch):
+    """A scheduled run that has nothing to do says so on its page, and is a success."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("TZ", "UTC")
+    start = datetime.now(UTC) - timedelta(hours=2)
+    Path(".raw").mkdir()
+    save_last_full_update(start)
+    assert run([]) == 0
+    assert on_github.read_text().startswith("## No Update Needed Yet\n\n| Item | Result |")
+    assert f"| Last full update | {start:%Y-%m-%d %H:%M} UTC |" in on_github.read_text()
+    assert outputs.read_text() == "status=complete\n"
 
 
 def test_error_on_github(on_github, outputs, data_repo_on_github):

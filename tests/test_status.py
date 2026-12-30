@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
@@ -10,7 +11,7 @@ import pytest
 from conftest import WORKSPACE, in_page, short_id, url
 
 from notion_mirror.cli import run
-from notion_mirror.runners import github
+from notion_mirror.runners import github, local
 from notion_mirror.runners.github import GitHubError
 
 RUN_URL = "https://github.com/ppo/notion/actions/runs/"
@@ -164,10 +165,11 @@ def test_status(capsys):
     capsys.readouterr()
     assert run(["status"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[1].startswith("  Last change: 20")
+    assert lines[1].startswith("  Last change:  20")
     del lines[1]
     assert "\n".join(lines) == (
         "Updates\n"
+        "  This machine: no schedule. To create one: `notion-mirror init --schedule`\n"
         "\n"
         "Stats\n"
         "  2 pages, 0 databases, 0 files\n"
@@ -186,11 +188,29 @@ def test_status(capsys):
     )
 
 
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_schedule_of_the_machine(on_github, monkeypatch, tmp_path_factory, capsys, platform):
+    """It comes from the active file, with both runners."""
+    monkeypatch.setattr(sys, "platform", platform)
+    folder = tmp_path_factory.mktemp("system")
+    monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.setattr(local, "CRON_DIR", folder)
+    path = local.active_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(local.schedule_text())
+    assert run(["status"]) == 0
+    times = "daily at 05:17, 10:17, 14:17, 18:17 local time"
+    assert f"This machine: {times} ({path})\n" in capsys.readouterr().out
+    path.write_text("broken")
+    assert run(["status"]) == 0
+    assert f"This machine: unknown start times ({path})\n" in capsys.readouterr().out
+
+
 def test_status_without_mirror(capsys):
     """Before the first run, there's nothing yet."""
     assert run(["status"]) == 0
     output = capsys.readouterr().out
-    assert "Last change: none yet" in output
+    assert "Last change:  none yet" in output
     assert "Mirrored\n  nothing\n" in output
 
 
@@ -222,7 +242,7 @@ def test_no_banner(on_github, capsys):
     output = capsys.readouterr().out
     assert output.startswith("Updates\n")
     assert f", success: {RUN_URL}1\n" in output
-    assert "Schedule:    daily at " in output
+    assert "Schedule:     daily at " in output
 
 
 def test_clone_is_behind(on_github, capsys, monkeypatch):
@@ -238,5 +258,5 @@ def test_status_offline(on_github, capsys):
     assert run(["status"]) == 0
     output = capsys.readouterr().out
     assert "no network" in output
-    assert "Schedule:    daily at 03:17 UTC" in output
+    assert "Schedule:     daily at 03:17 UTC" in output
     assert "Last run" not in output

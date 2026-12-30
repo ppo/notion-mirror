@@ -7,6 +7,7 @@ import time
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,13 @@ from notion_mirror.render.markdown import render_page
 from notion_mirror.render.naming import Naming
 from notion_mirror.render.properties import utc
 from notion_mirror.repo import git
-from notion_mirror.repo.cache import UNFINISHED_FILE, RawCache, lock
+from notion_mirror.repo.cache import (
+    UNFINISHED_FILE,
+    RawCache,
+    load_last_full_update,
+    lock,
+    save_last_full_update,
+)
 from notion_mirror.repo.files import (
     FILES_DIR,
     FileError,
@@ -39,6 +46,9 @@ from notion_mirror.repo.state import (
 from notion_mirror.settings import SettingsError, load_settings, load_token
 
 EMOJIS_TSV = "emojis.tsv"
+# How old the last full update must be for `--auto`. That's a day minus a margin, because two starts
+# are never exactly 24 h apart.
+AUTO_INTERVAL = timedelta(hours=23)
 # Outside a terminal, the seconds between two lines of progress.
 PROGRESS_INTERVAL = 15
 # Files that macOS creates. They don't make a folder worth keeping.
@@ -56,9 +66,15 @@ class Options:
     """What the user asked for."""
 
     pages: list[str] = field(default_factory=list)  # Empty: everything.
+    auto: bool = False
     dry_run: bool = False
     render_only: bool = False
     force_delete: bool = False
+
+    @property
+    def is_full_update(self) -> bool:
+        """Say if this brings the whole mirror to the state of Notion."""
+        return not (self.pages or self.dry_run or self.render_only)
 
 
 @dataclass
@@ -122,13 +138,16 @@ class Summary:
         return "\n".join(lines)
 
 
-def update(options: Options) -> Summary:
-    """Bring the mirror to the state of Notion."""
+def update(options: Options) -> Summary | None:
+    """Bring the mirror to the state of Notion. Return None if it's too early for `--auto`."""
+    start_time = datetime.now(UTC)
     start = time.monotonic()
     progress = Progress(start)
     if not options.dry_run:
         git.check()
     with lock():
+        if options.auto and not _is_due(start_time):
+            return None
         if not options.dry_run:
             git.pull()
         settings = load_settings()
@@ -152,10 +171,20 @@ def update(options: Options) -> Summary:
             duration = _duration(summary.seconds)
             git.commit(f"{git.COMMIT_PREFIX} {tool_version()}{scope}: {changes} – {duration}")
             git.push()
+        # Last, so that the next start tries again after a fatal error.
+        if options.is_full_update:
+            save_last_full_update(start_time)
     return summary
 
 
 # Before the run
+
+
+def _is_due(now: datetime) -> bool:
+    """Say if the last full update is old enough for a new one, or unknown."""
+    last = load_last_full_update()
+    # A time in the future is wrong: without this check, it would block all updates until then.
+    return last is None or not timedelta() <= now - last < AUTO_INTERVAL
 
 
 def check_pages(state: dict[str, StateItem] | None) -> None:

@@ -1,20 +1,41 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-Updates the mirror every day, in the time of this Mac. If the Mac sleeps, launchd waits until it
-wakes up. After a change of this file, activate it again: `notion-mirror init` shows the command.
+Updates the mirror once a day, at the first of these times that works. The times are those of this
+Mac. If it sleeps, launchd waits until it wakes up. After a change of this file, launchd must load
+it again: https://github.com/ppo/notion-mirror/blob/main/docs/schedule.md
 -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
     <string>$label</string>
     <key>StartCalendarInterval</key>
-    <dict>
-        <key>Hour</key>
-        <integer>3</integer>
-        <key>Minute</key>
-        <integer>17</integer>
-    </dict>
+    <array>
+        <dict>
+            <key>Hour</key>
+            <integer>5</integer>
+            <key>Minute</key>
+            <integer>17</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>10</integer>
+            <key>Minute</key>
+            <integer>17</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>14</integer>
+            <key>Minute</key>
+            <integer>17</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>18</integer>
+            <key>Minute</key>
+            <integer>17</integer>
+        </dict>
+    </array>
     <key>WorkingDirectory</key>
     <string>$folder</string>
     <!-- `caffeinate` keeps the Mac awake during the run. -->
@@ -26,6 +47,7 @@ wakes up. After a change of this file, activate it again: `notion-mirror init` s
         <string>run</string>
         <string>--locked</string>
         <string>notion-mirror</string>
+        <string>--auto</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>

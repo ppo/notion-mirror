@@ -5,6 +5,7 @@ import json
 import os
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ LARGE_FILES_FILE = RAW_DIR / "large-files.json"
 LOCK_FILE = RAW_DIR / ".lock"
 # Exists while everything is read. After an interruption, `.raw/` contains old and new content.
 UNFINISHED_FILE = RAW_DIR / ".unfinished"
-
+LAST_FULL_UPDATE_FILE = RAW_DIR / "last-full-update"
 
 _NOT_ITEMS = (EMOJIS_FILE, LARGE_FILES_FILE)
 
@@ -44,6 +45,19 @@ def write_atomically(path: Path, text: str) -> None:
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(text, "utf-8")
     os.replace(temp, path)
+
+
+def load_last_full_update() -> datetime | None:
+    """Return when the last full update started, or None if that's unknown."""
+    try:
+        return datetime.fromisoformat(LAST_FULL_UPDATE_FILE.read_text("utf-8").strip())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def save_last_full_update(start: datetime) -> None:
+    """Remember when the last full update started."""
+    write_atomically(LAST_FULL_UPDATE_FILE, start.isoformat(timespec="seconds") + "\n")
 
 
 class RawCache:

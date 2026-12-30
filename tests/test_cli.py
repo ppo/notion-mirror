@@ -96,9 +96,18 @@ def test_no_token(capsys):
     assert "No Notion token" in capsys.readouterr().err
 
 
-def test_usage_error(capsys):
-    """An argument without a Notion ID is a usage error."""
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["not-an-id"], "no Notion ID"),
+        (["--render-only", "--force-delete"], "it deletes nothing"),
+        (["--auto", make_id(1)], "it updates everything"),
+        (["--auto", "--render-only"], "it updates everything"),
+    ],
+)
+def test_usage_error(capsys, arguments, message):
+    """An argument without a Notion ID, or options that can't be combined."""
     with pytest.raises(SystemExit) as error:
-        run(["not-an-id"])
+        run(arguments)
     assert error.value.code == 2
-    assert "no Notion ID" in capsys.readouterr().err
+    assert message in capsys.readouterr().err

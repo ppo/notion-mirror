@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -11,7 +12,13 @@ from conftest import WORKSPACE, in_block, in_page, in_source, make_id, rich_text
 
 from notion_mirror.cli import run
 from notion_mirror.notion import tree
-from notion_mirror.repo.cache import RawCache, lock
+from notion_mirror.repo.cache import (
+    RawCache,
+    load_last_full_update,
+    lock,
+    save_last_full_update,
+)
+from notion_mirror.repo.git import GitError
 
 HOSTED = "https://prod-files-secure.s3.us-west-2.amazonaws.com"
 BROKEN = httpx.Response(400, json={"code": "bad"})
@@ -487,6 +494,70 @@ def test_render_only_deletes_nothing():
 
 
 # State
+
+
+# `--auto`
+
+
+def set_age(hours: float) -> datetime:
+    """Make the last full update some hours old. Return when it started."""
+    start = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=hours)
+    save_last_full_update(start)
+    return start
+
+
+@pytest.mark.parametrize(("hours", "is_due"), [(22.9, False), (23.1, True), (-1, True)])
+def test_auto(workspace, capsys, hours, is_due):
+    """Everything is updated if the last full update is old enough, or in the future."""
+    before = set_age(hours)
+    workspace.requests.clear()
+    assert run(["--auto"]) == 0
+    assert bool(workspace.requests) == is_due
+    assert (load_last_full_update() != before) == is_due
+    assert ("No update needed yet: " in capsys.readouterr().out) != is_due
+
+
+@pytest.mark.parametrize("content", [None, "", "yesterday"])
+def test_auto_without_a_known_time(workspace, content):
+    """If the time is unknown, everything is updated."""
+    path = Path(".raw/last-full-update")
+    path.unlink()
+    if content is not None:
+        path.write_text(content)
+    workspace.requests.clear()
+    assert run(["--auto"]) == 0
+    assert workspace.requests
+
+
+def test_time_of_a_full_update(workspace):
+    """It's the start, in UTC, with or without `--auto`. An unreadable page doesn't matter."""
+    set_age(30)
+    workspace.objects[f"/pages/{short_id(3)}/markdown"] = BROKEN
+    before = datetime.now(UTC).replace(microsecond=0)
+    assert run([]) == 1
+    assert before <= load_last_full_update() <= datetime.now(UTC)
+    assert Path(".raw/last-full-update").read_text().endswith("+00:00\n")
+
+
+@pytest.mark.parametrize("arguments", [[make_id(2)], ["--dry-run"], ["--render-only"]])
+def test_time_of_another_update(workspace, arguments):
+    """Only a full update counts."""
+    before = set_age(30)
+    assert run(arguments) == 0
+    assert load_last_full_update() == before
+
+
+def test_time_after_a_fatal_error(workspace, monkeypatch):
+    """If the update can't be pushed, the next start must try again."""
+
+    def fail() -> None:
+        """Fail like Git without network."""
+        raise GitError("no network")
+
+    before = set_age(30)
+    monkeypatch.setattr("notion_mirror.repo.git.push", fail)
+    assert run(["--auto"]) == 1
+    assert load_last_full_update() == before
 
 
 def test_missing_state(workspace, capsys):

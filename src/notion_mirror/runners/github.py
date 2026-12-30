@@ -89,7 +89,9 @@ def to_form(options: Mapping[str, Any]) -> dict[str, str]:
 
 
 def arguments_from_form() -> list[str]:
-    """Return the values of the form as arguments. A scheduled run has none."""
+    """Return the values of the form as arguments. A scheduled run has no form."""
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        return ["--auto"]
     form = json.loads(os.environ.get(FORM_VARIABLE) or "null") or {}
     command = [form.pop("command")] if form.get("command") else []
     pages = (form.pop("pages", None) or "").split()

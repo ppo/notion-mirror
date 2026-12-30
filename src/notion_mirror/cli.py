@@ -11,7 +11,7 @@ from notion_mirror.notion.client import FatalNotionError, NotionError
 from notion_mirror.notion.ids import parse_id
 from notion_mirror.prompt import confirm
 from notion_mirror.repo import git
-from notion_mirror.repo.cache import LockError
+from notion_mirror.repo.cache import LockError, load_last_full_update
 from notion_mirror.repo.git import GitError
 from notion_mirror.repo.init import RUNNERS, InitError, init
 from notion_mirror.repo.quarantine import QUARANTINE_DIR
@@ -19,7 +19,7 @@ from notion_mirror.repo.state import StateError
 from notion_mirror.runners import github
 from notion_mirror.runners.github import GitHubError
 from notion_mirror.settings import SettingsError
-from notion_mirror.status import show_runs, show_status
+from notion_mirror.status import local_time, show_runs, show_status
 from notion_mirror.wipe import wipe
 
 COMMANDS = ("init", "update", "status", "cron", "wipe")
@@ -69,7 +69,7 @@ def _run_command(options: argparse.Namespace) -> int:
     """Run the command here or on GitHub, and return its exit code."""
     match options.command:
         case "init":
-            init(options.runner)
+            init(options.runner, with_schedule=options.schedule)
             return EXIT_OK
         case "status":
             show_status()
@@ -100,8 +100,18 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
         choices=RUNNERS,
         help="where the tool runs (default: `github`, or what the data repo already has)",
     )
+    init_.add_argument(
+        "--schedule",
+        action="store_true",
+        help="also create a file that makes this machine start the updates",
+    )
     update = commands.add_parser("update", help="update the mirror (default command)")
     update.add_argument("-v", "--verbose", action="store_true", help="show each item and retry")
+    update.add_argument(
+        "--auto",
+        action="store_true",
+        help="update everything, but only if the last full update is about a day old",
+    )
     update.add_argument(
         "--dry-run",
         action="store_true",
@@ -135,6 +145,8 @@ def _parse(arguments: Sequence[str]) -> argparse.Namespace:
     options = parser.parse_args(arguments)
     if options.command == "update" and options.render_only and options.force_delete:
         update.error("--render-only can't be combined with --force-delete: it deletes nothing")
+    if options.command == "update" and options.auto and (options.pages or options.render_only):
+        update.error("--auto can't be combined with PAGE or --render-only: it updates everything")
     return options
 
 
@@ -187,11 +199,13 @@ def _update(arguments: argparse.Namespace) -> int:
     """Run the `update` command, then print the summary."""
     options = Options(
         pages=arguments.pages,
+        auto=arguments.auto,
         dry_run=arguments.dry_run,
         render_only=arguments.render_only,
         force_delete=arguments.force_delete,
     )
-    summary = update(options)
+    if (summary := update(options)) is None:
+        return _report_too_early()
     changes = [
         (name.capitalize(), path)
         for name, paths in summary.changes.by_name().items()
@@ -204,6 +218,16 @@ def _update(arguments: argparse.Namespace) -> int:
     print(summary)
     _report_to_github(summary, changes if options.dry_run else None)
     return EXIT_ERRORS if summary.reading.errors else EXIT_OK
+
+
+def _report_too_early() -> int:
+    """Say that `--auto` has nothing to do yet."""
+    last = load_last_full_update()
+    time = local_time(last) if last else "unknown"
+    print(f"No update needed yet: the last full update started at {time}")
+    github.add_to_summary("No Update Needed Yet", rows=[("Last full update", time)])
+    github.set_outputs(status="complete")
+    return EXIT_OK
 
 
 def _report_to_github(summary: Summary, plan: list[tuple[str, str]] | None) -> None:

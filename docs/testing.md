@@ -21,13 +21,14 @@ A new data repo needs no test: `init` checks the token and the shared pages (see
     - Interruptions: `pages/` unchanged while reading, repaired by the next run while writing.
     - `PAGE`: nothing outside the scope changes, parent not in the state.
     - `--render-only`, incl. an entry older than the state.
+    - `--auto`: too early, old enough, unknown time. Which updates save the time.
     - Second run while one is in progress.
     - Unknown files: moved to `quarantine/`, same name twice, new page with the same name.
     - Custom emojis: none, several, one also used as a page icon.
 - **Git tests** on temporary repos: rebase in progress, detached HEAD, leftovers of an interrupted run, user's own commits and changes kept, push rejected then rebased, conflict → rebase aborted, no remote, empty `pages/` and `files/`, case-only rename.
-- **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, missing `gh`, wrong token, no shared page, public repo. For the `local` runner: launchd and cron files, warnings about `.env`, other runner than before.
+- **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, missing `gh`, wrong token, no shared page, public repo. For the `local` runner: warnings about `.env`, other runner than before. Schedule file with both runners: launchd, cron, start times changed by the user.
 - **`wipe` tests** (fake API): confirmation refused, unknown files, missing state, run in progress, started on GitHub, inside Actions, next run gives the same files.
-- **`status` and `cron` tests** with a fake `gh`: exit codes, banners, disabled workflow, no network. Schedules: simple and other patterns, time zones, months without the 31st.
+- **`status` and `cron` tests** with a fake `gh`: exit codes, banners, disabled workflow, no network, schedule file of the machine. Schedules: simple and other patterns, time zones, months without the 31st.
 - **Golden files:** rendering of the fixtures compared with committed expected outputs – any output change fails until the expected files are updated.
     - `tests/golden/kitchen-sink.json`: raw entries of the Kitchen Sink, sanitized. Most of the 26 simple rows are left out.
     - `tests/golden/kitchen-sink.txt`: all the files that they give, in one text.

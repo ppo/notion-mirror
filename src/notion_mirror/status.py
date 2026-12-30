@@ -9,7 +9,7 @@ from notion_mirror.repo import git
 from notion_mirror.repo.files import local_files
 from notion_mirror.repo.git import GitError
 from notion_mirror.repo.state import StateItem, last_tool_version, load_state, tool_version
-from notion_mirror.runners import github
+from notion_mirror.runners import github, local
 from notion_mirror.runners.github import GitHubError, Run, Runs
 from notion_mirror.runners.schedule import Schedule
 from notion_mirror.settings import changed_settings, load_settings
@@ -26,7 +26,7 @@ def show_runs() -> bool:
         )
     runs, schedules = github.get_runs(), github.schedules()
     for run in runs.active:
-        print(f"{_label(run)} since {_time(run.start)}: {run.url}")
+        print(f"{_label(run)} since {local_time(run.start)}: {run.url}")
     print("\n".join(_lines(_run_rows(runs, schedules))))
     return bool(runs.active)
 
@@ -37,7 +37,7 @@ def show_status() -> None:
     state = load_state()
     updates: list[tuple[str, str]] = []
     if change := git.last_change():
-        updates.append(("Last change", _time(change)))
+        updates.append(("Last change", local_time(change)))
     else:
         updates.append(("Last change", "none yet"))
     if github.is_runner():
@@ -48,6 +48,7 @@ def show_status() -> None:
         if banners:
             print()
         updates += rows or _schedule_rows(schedules)
+    updates.append(("This machine", _schedule_here()))
 
     _print_section("Updates", _lines(updates))
     counts = Counter(item.type for item in (state or {}).values())
@@ -70,12 +71,12 @@ def _ask_github(schedules: list[Schedule]) -> tuple[list[str], list[tuple[str, s
     banners = []
     if behind:
         banners.append(f"⚠️ Newer commits on GitHub: {behind}. To get them: `git pull`")
-    banners += [f"⏳ {_label(run)} since {_time(run.start)}: {run.url}" for run in runs.active]
+    banners += [f"⏳ {_label(run)} since {local_time(run.start)}: {run.url}" for run in runs.active]
     if (last := runs.last) and now - last.end < CLOSE:
         icon = "✅" if last.result == "success" else "❌"
         banners.append(f"{icon} A run has just ended ({last.result}): {last.url}")
     if runs.is_enabled and (planned := _next_run(schedules, now)) and planned - now < CLOSE:
-        banners.append(f"⏰ The next run starts soon, at about {_time(planned)}")
+        banners.append(f"⏰ The next run starts soon, at about {local_time(planned)}")
     return banners, _run_rows(runs, schedules)
 
 
@@ -83,18 +84,26 @@ def _run_rows(runs: Runs, schedules: list[Schedule]) -> list[tuple[str, str]]:
     """Return the last run, the next one and the schedule, with their labels."""
     last = "none yet"
     if runs.last:
-        last = f"{_time(runs.last.end)}, {runs.last.result}: {runs.last.url}"
+        last = f"{local_time(runs.last.end)}, {runs.last.result}: {runs.last.url}"
     rows = [("Last run", last)]
     if not runs.is_enabled:
         return [*rows, ("Next run", "none, because the workflow is disabled on GitHub")]
     if planned := _next_run(schedules, datetime.now(UTC)):
-        rows.append(("Next run", f"{_time(planned)}, or a bit later"))
+        rows.append(("Next run", f"{local_time(planned)}, or a bit later"))
     return rows + _schedule_rows(schedules)
 
 
 def _schedule_rows(schedules: list[Schedule]) -> list[tuple[str, str]]:
     """Return the schedules with their label."""
     return [("Schedule", str(schedule)) for schedule in schedules] or [("Schedule", "none")]
+
+
+def _schedule_here() -> str:
+    """Return when this machine starts the tool."""
+    path = local.active_file()
+    if not path.exists():
+        return "no schedule. To create one: `notion-mirror init --schedule`"
+    return f"{local.start_times(path) or 'unknown start times'} ({path})"
 
 
 def _next_run(schedules: Iterable[Schedule], now: datetime) -> datetime | None:
@@ -145,6 +154,6 @@ def _print_section(title: str, lines: Iterable[str]) -> None:
     print()
 
 
-def _time(time: datetime) -> str:
+def local_time(time: datetime) -> str:
     """Return a time in the time zone of this machine."""
     return time.astimezone().strftime("%Y-%m-%d %H:%M %Z")
