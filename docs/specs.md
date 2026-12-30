@@ -78,7 +78,7 @@ Export Notion content to a Git repo:
 Requirements:
 
 - **Exact:** the mirror shows the state of Notion at the time of the run. When exactness and speed conflict, exactness wins.
-- Periodic and repeatable: one run per night, plus on-demand runs – on GitHub or on one machine (Mac, VPS).
+- Periodic and repeatable: one full update per day, plus on-demand runs – on GitHub or on one machine (Mac, VPS).
 - Export everything shared with the integration, or only given page(s) with all their sub-pages.
 - File and folder names without Notion IDs (except in `files/`, see Files); clean relative links; no signed URLs.
 
@@ -211,7 +211,7 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 ├── .github/                          # only with the `github` runner
 │   ├── workflows/notion-mirror.yaml  # schedule + dispatch, uses the tool's action
 │   └── dependabot.yml                # version updates
-├── .gitignore                        # .env, .raw/, .venv/
+├── .gitignore                        # .env, .raw/, .venv/, schedule file
 ├── .env                              # secrets (not committed)
 ├── .raw/                             # raw content (not committed)
 ├── .state.json                       # state
@@ -219,7 +219,6 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 ├── uv.lock                           # exact version of the tool
 ├── settings.yaml                     # optional, see Settings
 ├── emojis.tsv                        # custom emojis, see Custom Emojis
-├── schedule/                         # only with the `local` runner: cron or launchd file
 ├── pages/                            # export output
 ├── files/                            # Notion-hosted files
 └── quarantine/                       # only if needed, see Unknown Files
@@ -250,10 +249,12 @@ No separate test: `init` checks the token and the shared pages. If the result is
 
 ### Init Command
 
-`notion-mirror init [--runner github|local]` does everything that can be automated. Default runner: `github`.
+`notion-mirror init [--runner github|local] [--schedule]` does everything that can be automated. Default runner: `github`.
 
-- A data repo that exists already keeps its runner. It's `local` if there's no workflow file, but a `schedule/` or a state file.
-- It refuses to add a second runner. The message says which file to delete first.
+- A data repo that exists already keeps its runner. It's `local` if there's no workflow file, but a state file or a `pyproject.toml` with the tool.
+- From `github` to `local`: it refuses, and says to delete the workflow file first.
+- From `local` to `github`: `--runner github` adds the workflow file.
+    - An active schedule file can stay. From then on, it starts the run on GitHub.
 - It never overwrites a file.
 - It skips the steps that are already done. So it can run again after a problem.
 
@@ -278,23 +279,42 @@ Steps:
             - The tool asks the Git host without login. So it needs no `gh`, and works with any host.
             - If the host doesn't answer, the tool says nothing.
         3. Warn if `.env` isn't in `.gitignore`, or if the token isn't in `.env` (see Schedule).
-        4. Print the command that activates the schedule file.
-9. Print what's left to do.
+9. With `--schedule`: create the schedule file (see Schedule).
+10. Print what's left to do.
+    - With `--schedule`: the command that activates the schedule file.
+    - With `local`, without `--schedule`: say that nothing starts by itself, and name the option.
 
 
 ### Schedule
 
-- `github`: in the workflow file.
-- `local`: `init` creates one file in `schedule/`, and never activates it itself.
-    - macOS: a launchd file, `notion-mirror.<folder>.plist`. launchd runs a missed job when the Mac wakes up. cron doesn't.
+- `github`: in the workflow file. But GitHub can start a run hours late, or not at all.
+    - So a machine can be a second trigger, with a schedule file.
+- `local`: only with a schedule file.
+- **Schedule file:** one file, for launchd on macOS or for cron on Linux.
+    - Only `init --schedule` creates it, with both runners, in the root of the data repo.
+    - `init` never activates it, but prints the command that does.
+        - This command **moves** the file to the folder of the system. So the active file is the only one.
+        - Until then, Git ignores the file.
+    - To change it: run `init --schedule` again, or edit the active file. launchd must then load it again.
+    - It calls `notion-mirror --auto`.
+        - With `github`, that only starts the run there (see Forwarding). The machine isn't a second runner.
+    - It starts at 05:17, 10:17, 14:17 and 18:17, in the time of the machine.
+        - Several times, because the machine can be off or without network.
+        - With `github`, each extra start costs ≈ 1 min there.
+    - It contains full paths, because launchd and cron don't have the `PATH` of your shell.
+        - So it's only valid for the machine where `init` created it.
+    - launchd and cron don't load the variables of your shell.
+        - So with `local`, `.env` is the reliable place for the token.
+    - macOS: `notion-mirror.<folder>.plist`, moved to `~/Library/LaunchAgents/`.
         - The name contains the folder, because each job on a Mac needs its own name.
         - `caffeinate` keeps the Mac awake during the run.
         - Log: `~/Library/Logs/notion-mirror.<folder>.log`
-    - Linux: a cron file, `notion-mirror.cron`.
+        - Not cron: on a Mac, it skips the runs during sleep, may not reach the login of `gh`, and doesn't read `/etc/cron.d/`.
+    - Linux: `notion-mirror-<folder>`, moved to `/etc/cron.d/`.
+        - The command needs `sudo`, because the file must belong to root.
+        - The name has no dot, because cron on Debian ignores such files.
+        - The line contains the user who runs the tool.
         - Log: `journalctl -t notion-mirror`
-    - The time is the one of the machine, not UTC.
-    - The file contains full paths, because cron and launchd don't have the `PATH` of your shell. So it's only valid for the machine where `init` created it.
-    - cron and launchd don't load the variables of your shell. So `.env` is the reliable place for the token.
 - **Failed run:** nothing starts it again before the next scheduled run.
     - Nothing is lost: each run reads everything.
     - Short network problems are handled during the run (see HTTP Client).
@@ -318,8 +338,8 @@ The data repo is a small Python project, managed by [uv](https://docs.astral.sh/
 ## CLI
 
 ```
-notion-mirror init [--runner github|local]
-notion-mirror [update] [--dry-run] [--render-only] [--force-delete] [--verbose] [PAGE ...]
+notion-mirror init [--runner github|local] [--schedule]
+notion-mirror [update] [--auto] [--dry-run] [--render-only] [--force-delete] [--verbose] [PAGE ...]
 notion-mirror status
 notion-mirror cron
 notion-mirror wipe
@@ -341,13 +361,24 @@ Commands – all run in the data repo root (see Execution for where they're exec
 Options of `update`:
 
 - `PAGE` (positional, 0-n): page ID (with or without dashes) or full Notion URL (extract the 32-hex ID). None = everything shared with the integration.
+- `--auto`: update everything, but only if the last full update is old enough. Otherwise, say so and stop with exit code `0`. For runs that nobody starts by hand (see Schedule).
+    - Old enough: it started at least 23 h ago. That's 24 h minus a margin, because two starts are never exactly 24 h apart.
+    - So several triggers can work together: the first one that comes after this time does the update.
+    - The check is in the run, not in the trigger. Runs never overlap, so two triggers can't both do the update.
+    - The start time is saved at the end of each full update, with or without `--auto` (see Raw Content).
+        - Also if some pages couldn't be read. Otherwise, one unreadable page would make each start a full update.
+        - Not after a fatal error or an interruption: the next start tries again.
+        - Not with `PAGE`, `--dry-run` or `--render-only`.
+    - If the time is unknown, everything is updated.
 - `--dry-run`: read Notion, then print the plan (added/updated/moved/deleted). Change nothing in the mirror, and download no files. The next run reads everything again.
 - `--render-only`: re-render everything in scope from the raw cache + state, **no API calls** (e.g. after a converter change). Missing cache entries are reported, not fetched. An entry whose `last_edited_time` is older than in the state counts as missing: another machine has exported a newer version. Same for files not downloaded yet (e.g. after raising `settings.files.max_size_mb`): their cached links have expired, so they're reported, not downloaded.
     - After an interrupted run, `.raw/` contains old and new content. The tool renders both, with a warning. The next run corrects it.
     - It deletes nothing: neither items nor files.
 - `--force-delete`: bypass the mass-delete guard (see Updating the Mirror – Deletions).
 - `--verbose` (`-v`): verbose logging.
-- `--render-only` deletes nothing, so it can't be combined with `--force-delete` (usage error). All other combinations are valid.
+- `--render-only` deletes nothing, so it can't be combined with `--force-delete` (usage error).
+- `--auto` can't be combined with `PAGE` or `--render-only` (usage error).
+- All other combinations are valid.
 - Paths are fixed, relative to the current directory (= data repo root): `pages/`, `files/`, `.state.json`, `.raw/`.
 - Exit codes (`update`): `0` success; `1` errors (fatal, or some pages failed – successful pages are still written); `2` usage error.
 - Progress, on stderr:
@@ -370,6 +401,9 @@ Options of `update`:
     - Last change: last commit of the tool (a run that changes nothing makes no commit).
     - Last run and next run: from `cron`, only with the `github` runner. There's no next run if the workflow is disabled on GitHub.
     - Schedule (from the workflow's `schedule` – see below).
+    - Schedule on this machine, with both runners: path and start times of the installed schedule file, read from it.
+        - No file: say so, and name `init --schedule`.
+        - It doesn't say if launchd has loaded the file.
 - **Stats:** X pages, X databases, X files (rows not shown).
 - **Tool:** installed release vs the release of the last run, settings that differ from the defaults.
 - **Scope** (end): mirrored roots – derived from the state (items whose parent isn't mirrored), no API call – and `settings.exclude`.
@@ -550,10 +584,11 @@ Path: `.raw/`
 
 What the tool read from Notion. Not committed: it largely duplicates `pages/`. Deleting it is always safe.
 
-It has two uses:
+It has three uses:
 
 - Separate reading from writing (see Run Lifecycle).
 - `--render-only`: test a change in the converter without reading Notion again.
+- `--auto`: know when the last full update started.
 
 Content:
 
@@ -563,6 +598,7 @@ Content:
     - page or row: metadata, properties, and the Markdown **after** unknown-block resolution
     - database: metadata, schema, first view, row order
 - `.raw/large-files.json`: the size of each file that's too large to download, by file ID. So `--render-only` can show it too.
+- `.raw/last-full-update`: the time when it started, in UTC.
 - Signed file URLs in it expire after ≈ 1 h. That's fine: files are downloaded while reading, and identified by the stable part of the URL.
 - Entries of deleted items are removed.
 - **On GitHub:** kept between runs with `actions/cache`.
@@ -952,7 +988,7 @@ Data repos use it with the tag `github-action`. When the action changes, we move
 - Steps:
     1. `astral-sh/setup-uv`.
     2. Set the Git identity to `github-actions[bot]`.
-    3. Restore the raw cache (`actions/cache`). GitHub saves it at the end of the job, only after a run without errors.
+    3. Restore the raw cache (`actions/cache`). Save it at the end of the job, also after a run with errors: `--auto` needs the time of the last full update.
     4. Run `uv run --locked notion-mirror` with the options (pulls, commits and pushes itself – see Git Integration). Any exit code other than `0` fails the job.
 - Action versions (`setup-uv`, `cache`, `checkout`): latest major at implementation time.
 
@@ -963,18 +999,18 @@ Path: `<data repo>/.github/workflows/notion-mirror.yaml`
 
 - Created by `init` (template in the tool package).
 - Triggers:
-    - `schedule`: once per night (e.g. `17 3 * * *` UTC).
+    - `schedule`: once per night (e.g. `17 3 * * *` UTC), with `--auto`.
     - `workflow_dispatch`: a form with one field per option – also used by Forwarding.
 - **Form fields = CLI options:** each field has the name of its option. So one generic function translates in both directions, without code per option.
     - `command`: choice, `update` (default) or `wipe`. `wipe` has no options: it fails if one is filled in.
         - Forwarding sends it only for `wipe`, because older workflows don't have this field.
     - `pages`: text, IDs or URLs separated by spaces
-    - `dry-run`, `render-only`, `force-delete`, `verbose`: checkboxes
+    - `auto`, `dry-run`, `render-only`, `force-delete`, `verbose`: checkboxes
     - A test compares the fields with the CLI options, so that they can't diverge.
 - `permissions: contents: write`; `concurrency: { group: notion-mirror, queue: max }`.
     - No `timeout-minutes`: [GitHub's limit](https://docs.github.com/en/actions/reference/limits) of 6 h applies. That's ≈ 60,000 API calls.
     - `queue: max`: runs wait for each other. By default, GitHub cancels a waiting run when a newer one arrives.
-- Steps: `actions/checkout` → `uses: ppo/notion-mirror@github-action` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. A scheduled run has no form values: it updates everything.
+- Steps: `actions/checkout` → `uses: ppo/notion-mirror@github-action` with `token: ${{ secrets.NOTION_TOKEN }}` and `options: ${{ toJSON(inputs) }}`. A scheduled run has no form values: the tool then uses `--auto`.
 - **Failure notification:** built into GitHub, no code. A run with errors fails the job → GitHub notifies by email/web (setting: notify only for failed workflows). Notifications of scheduled workflows go to the user who created the workflow or last changed its `schedule`. Re-run manually via `workflow_dispatch`. Ref: https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs
 
 
@@ -1021,15 +1057,20 @@ Decided during the design discussion (08-19 Dec 2026) – don't re-propose witho
 
 ### Updates During the Day
 
-Later, once the nightly run works well. Notion's webhooks say which pages changed, so GitHub only updates those. The nightly run stays the reference, because Notion doesn't guarantee that every event arrives.
+**Later**, if a mirror of up to one day old is a problem. Until then, `notion-mirror PAGE` updates a page by hand. The complete design: `_lab-book/updates-during-the-day.md`.
+
+Notion's webhooks say which pages changed, so GitHub only reads those. The daily full update stays the reference, because Notion doesn't guarantee that every event arrives.
 
 1. Notion sends each event to a small function on Vercel.
-2. The function checks the signature and collects the page IDs for 15 min, with [Vercel Workflows](https://vercel.com/docs/workflows).
-3. It starts the GitHub workflow once, with all these IDs.
+2. The function checks the signature and collects the page IDs, with [Vercel Workflows](https://vercel.com/docs/workflows). It waits 15 min after the first change.
+3. It starts the GitHub workflow once, with all these IDs and `--auto`.
 
 - The function never sees any content. It has two secrets: Notion's webhook token, and a GitHub token limited to the Actions of the data repo.
-- The tool needs a new option: update only the given pages, without what's below them.
-- **To decide:** language of the function, delay, and whether to offer it to other users.
+- Each data repo has its own function. The code is in Python.
+- **One gateway:** `notion-mirror` itself installs and updates the function on Vercel.
+    - What isn't secret is in `settings.yaml`, the secrets are in `.env`.
+- `--auto` then accepts `PAGE`: if no full update is due, it updates only these pages, without what's below them.
+- **To decide:** the commands and settings for Vercel, and what happens with a renamed or moved page.
 
 
 ## Open Source – To Decide
