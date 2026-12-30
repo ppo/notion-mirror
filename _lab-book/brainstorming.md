@@ -121,3 +121,55 @@ All content = A-Z. A run is interrupted after E, and A-E is completely saved. Th
 **Claude’s advice:** one rule for Markdown, TSV and front matter. A path that stays in `pages/` is relative. A path that leads to `files/` starts from the root: `/files/filename.png`.
 
 **Decision:** 🤠 approved, with this rule.
+
+
+## ✅ Make Room for Other Tools in the Data Repo
+
+### Initial Idea
+
+Another tool should be able to work in the same data repo. Example: a tool that analyzes the notes to extract knowledge, memories and skills, so that AI becomes a thinking partner who knows me. That tool is out of scope here, but it must be easy to plug in.
+
+- The Python project of the data repo can already contain several packages.
+- Notion Mirror should put nothing directly in the root. Today, the state and the emojis are there.
+- **`pages/`** contains pages and databases. So rename it to `data/`, better than `items/`.
+- **State:** a folder `.notion-mirror/`, or a file `.notion-mirror.json` or `.notion-mirror.state.json`.
+- **Emojis:** in `data/`, or in `.notion-mirror/`. Not in `files/`.
+- **Notes analysis:** its results could be in `brain/{knowledge,memories,skills}`. It’s a first digestion of the notes, for any AI model. `data/` is the cloud storage, `brain/` is the hard disk, and the AI model creates its own RAM.
+
+
+### Notes
+
+**Today:** the tool never touches the files of other tools, and only commits its own. So other tools can already work in the same repo. The problem is only where Notion Mirror puts its own files.
+
+**What’s in the root:** not only the state and the emojis, but also `settings.yaml`, `.raw/` and `quarantine/`. So a folder `.notion-mirror/` is better than a file.
+
+**Risk of `data/` in the root:**
+
+- It’s a very common name, so another tool could use it too.
+- Each run moves the files that it doesn’t know in `data/` and `files/` to `quarantine/`. So it would move the files of the other tool.
+
+**A folder `notion/` for all of the mirror?** 🤠 No, because the long-term objective is to leave Notion. It’s unlikely that another tool uses `data/`.
+
+**Emojis:** `data/_emojis.tsv`. The `_` shows that it isn’t a normal database. If a database in Notion has the same name, the database gets a suffix.
+
+**Layout:**
+
+```
+.notion-mirror/
+├── settings.yaml   # optional
+├── state.json
+├── quarantine/     # only if needed
+└── raw/            # not committed
+data/
+├── _emojis.tsv
+└── …               # pages and databases
+files/
+```
+
+- Everything that only makes sense with the tool is in `.notion-mirror/`. After leaving Notion, delete this folder and uninstall the tool: `data/` and `files/` stay.
+- `quarantine/` isn’t in the root, so AI doesn’t take its files for notes. The warning of the run gives the path.
+- `brain/` must refer to a note by its Notion ID, because the path changes when the page moves. The ID is in the front matter.
+
+**Also to change:** if a `pyproject.toml` already exists, `init` doesn’t add Notion Mirror to its dependencies. It should.
+
+**When:** before the first run on all content. Until then, only the sandboxes must be recreated, so no migration code is needed.
