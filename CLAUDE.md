@@ -27,7 +27,7 @@ Tool that exports Notion content to Markdown/TSV in a Git repo, via the official
     - Align Markdown table columns
     - Follow the ASD-STE100 writing rules (short sentences, active voice, one instruction per sentence, one term per concept), without strict dictionary compliance
 - Tests: `pytest` + `respx` (HTTP mocking), fixtures from real API responses.
-- **Format versions** (see specs “Format Versions”): any change to the state file's structure or to what's stored in `.raw/` must bump the matching version (`state`, `fetch`). Code that triggers a bump when changed carries a `⚠️ VERSION: <name>` comment – keep these comments accurate.
+- **Format versions** (see specs “Format Versions”): any change to the state file's structure or to what's stored in `.notion-mirror/raw/` must bump the matching version (`state`, `fetch`). Code that triggers a bump when changed carries a `⚠️ VERSION: <name>` comment – keep these comments accurate.
 
 
 ## Repo Scope

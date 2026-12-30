@@ -20,6 +20,7 @@ Specs from a design discussion with Pascal. Everything here is validated unless 
     - [Data](#data)
 - [Setup](#setup)
     - [Init Command](#init-command)
+    - [Explanation for AI](#explanation-for-ai)
     - [Schedule](#schedule)
     - [Tool Installation](#tool-installation)
 - [CLI](#cli)
@@ -80,7 +81,8 @@ Requirements:
 - **Exact:** the mirror shows the state of Notion at the time of the run. When exactness and speed conflict, exactness wins.
 - Periodic and repeatable: one full update per day, plus on-demand runs – on GitHub or on one machine (Mac, VPS).
 - Export everything shared with the integration, or only given page(s) with all their sub-pages.
-- File and folder names without Notion IDs (except in `files/`, see Files); clean relative links; no signed URLs.
+- File and folder names without Notion IDs (except in `files/`, see Files); clean links; no signed URLs.
+- The content stays usable without Notion and without this tool.
 
 
 ## Repositories
@@ -211,21 +213,26 @@ One module per runner in `runners/`, with the same functions. The rest of the co
 ├── .github/                          # only with the `github` runner
 │   ├── workflows/notion-mirror.yaml  # schedule + dispatch, uses the tool's action
 │   └── dependabot.yml                # version updates
-├── .gitignore                        # .env, .raw/, .venv/, schedule file
-├── .env                              # secrets (not committed)
-├── .raw/                             # raw content (not committed)
-├── .state.json                       # state
-├── pyproject.toml                    # Python project: the tool as its only dependency
-├── uv.lock                           # exact version of the tool
-├── settings.yaml                     # optional, see Settings
-├── emojis.tsv                        # custom emojis, see Custom Emojis
-├── pages/                            # export output
+├── .notion-mirror/                   # what only makes sense with the tool
+│   ├── settings.yaml                 # optional, see Settings
+│   ├── state.json                    # state
+│   ├── quarantine/                   # only if needed, see Unknown Files
+│   └── raw/                          # raw content (not committed)
+├── data/                             # pages and databases
+│   └── _emojis.tsv                   # custom emojis, see Custom Emojis
 ├── files/                            # Notion-hosted files
-└── quarantine/                       # only if needed, see Unknown Files
+├── .env                              # secrets (not committed)
+├── .gitignore                        # .env, .venv/, schedule file
+├── CLAUDE.md                         # explains the mirror to AI
+├── pyproject.toml                    # Python project, with the tool as a dependency
+└── uv.lock                           # exact version of the tool
 ```
 
-- `pages/` and `files/` always exist and always contain a `.gitkeep`. So Git never fails on a missing or empty folder.
-    - One function creates what's missing. `init` calls it, and so does every run before anything else.
+- This document writes `settings.yaml`, `state.json`, `quarantine/` and `raw/` without their folder `.notion-mirror/`. Messages to the user give the full path.
+- **Other tools** can work in the same data repo. Notion Mirror only writes in `.notion-mirror/`, `data/` and `files/`. The other files that `init` creates belong to the user.
+- **To stop using the tool:** uninstall it, and delete `.notion-mirror/` and the workflow or schedule file. `data/` and `files/` stay as they are.
+- `data/` and `files/` always exist and always contain a `.gitkeep`. So Git never fails on a missing or empty folder.
+    - One function creates what's missing, `.notion-mirror/` too. `init` calls it, and so does every run before anything else.
 - GitHub documents `dependabot.yml` only as `.yml`, not `.yaml`.
 
 
@@ -241,7 +248,7 @@ How to create a new export project (= data repo).
     - All pages in one place: the integration's **Content access** tab.
     - Or page by page in Notion: page `•••` → Connections.
 3. **Create the data repo:** in a new folder, run `uvx notion-mirror init`. It asks what it needs (see Init Command).
-4. **Adapt**, if needed: `settings.yaml` and the schedule.
+4. **Adapt**, if needed: `.notion-mirror/settings.yaml` and the schedule.
 5. **Run the first export:** `uv run notion-mirror`. There is no state yet, so it exports everything.
 
 No separate test: `init` checks the token and the shared pages. If the result isn't what you want, `wipe` goes back to the start.
@@ -255,18 +262,22 @@ No separate test: `init` checks the token and the shared pages. If the result is
 - From `github` to `local`: it refuses, and says to delete the workflow file first.
 - From `local` to `github`: `--runner github` adds the workflow file.
     - An active schedule file can stay. From then on, it starts the run on GitHub.
-- It never overwrites a file.
+- It never overwrites a file. It only changes an existing `pyproject.toml`, to add the tool (step 6).
 - It skips the steps that are already done. So it can run again after a problem.
 
 Steps:
 
-1. Check the required programs: `git`, and `gh` (logged in) for `github`. If one is missing, explain how to install it, and stop.
+1. Check what's required:
+    - The programs `git`, and `gh` (logged in) for `github`. If one is missing, explain how to install it, and stop.
+    - If the tool isn't in the committed version of an existing `pyproject.toml`: this file and `uv.lock` have no uncommitted changes. Otherwise, stop. The commit of step 7 would contain these changes too.
 2. Get the token (see Tool Installation – Token). If absent, ask for it (hidden input).
 3. Check the token: list the top-level pages that the integration sees, and ask for confirmation. This finds the most likely mistake: a page that isn't shared.
 4. Run `git init`.
-5. Create the files from the templates, and `pages/` and `files/`.
+5. Create the files from the templates, and the folders.
+    - If there is already a `CLAUDE.md` that doesn't mention `/files/`, print the text to add to it (see Explanation for AI).
 6. Install the tool: `uv sync` creates `uv.lock` and `.venv/`.
-7. Create the first commit, with only the files that `init` created.
+    - If there is already a `pyproject.toml` without the tool, `uv add` adds it first.
+7. Create the first commit, with only the files that `init` created or changed.
 8. Finish the setup of the runner:
     - `github`:
         1. If there is no remote, offer to create a **private** GitHub repo (`gh repo create`).
@@ -283,6 +294,17 @@ Steps:
 10. Print what's left to do.
     - With `--schedule`: the command that activates the schedule file.
     - With `local`, without `--schedule`: say that nothing starts by itself, and name the option.
+
+
+### Explanation for AI
+
+`init` creates a short `CLAUDE.md` in the root of the data repo. It explains what AI can't guess:
+
+- `data/` and `files/` are a mirror of Notion. Nothing must be changed or added there, because the next run undoes it.
+- A path that starts with `/files/` starts from the root of the data repo, not of the disk.
+- The path of a note changes when the page moves. Its ID stays the same: `_notion.id` in the front matter.
+
+The file belongs to the user. The tool never changes it afterwards.
 
 
 ### Schedule
@@ -325,7 +347,7 @@ Steps:
 
 The data repo is a small Python project, managed by [uv](https://docs.astral.sh/uv/).
 
-- `pyproject.toml` has the tool as its only dependency.
+- The tool is a dependency in `pyproject.toml`. Other tools can be there too.
 - `uv.lock` pins its exact version. So every place uses the same version, with the same command.
 - **Run:** `uv run notion-mirror …` in the data repo. The rest of this document writes just `notion-mirror`.
 - **Source:** [PyPI](https://pypi.org/). Before the first public release: the branch `main` of the tool's Git repo. There is no version tag before this release.
@@ -356,7 +378,7 @@ Commands – all run in the data repo root (see Execution for where they're exec
     1. Ask for confirmation, before forwarding. Inside Actions, don't ask.
     2. Check Git and the state, take the lock and pull, like a run.
     3. Move unknown files to `quarantine/`, like a run.
-    4. Delete the content of `pages/`, `files/` and `.raw/`, `emojis.tsv` and `.state.json`. But not `quarantine/`.
+    4. Delete `state.json`, and the content of `data/`, `files/` and `raw/`. But not `settings.yaml` and `quarantine/`.
     5. Commit and push, like a run.
 
 Options of `update`:
@@ -373,14 +395,14 @@ Options of `update`:
     - If the time is unknown or in the future, everything is updated.
 - `--dry-run`: read Notion, then print the plan (added/updated/moved/deleted). Change nothing in the mirror, and download no files. The next run reads everything again.
 - `--render-only`: re-render everything in scope from the raw cache + state, **no API calls** (e.g. after a converter change). Missing cache entries are reported, not fetched. An entry whose `last_edited_time` is older than in the state counts as missing: another machine has exported a newer version. Same for files not downloaded yet (e.g. after raising `settings.files.max_size_mb`): their cached links have expired, so they're reported, not downloaded.
-    - After an interrupted run, `.raw/` contains old and new content. The tool renders both, with a warning. The next run corrects it.
+    - After an interrupted run, `raw/` contains old and new content. The tool renders both, with a warning. The next run corrects it.
     - It deletes nothing: neither items nor files.
 - `--force-delete`: bypass the mass-delete guard (see Updating the Mirror – Deletions).
 - `--verbose` (`-v`): verbose logging.
 - `--render-only` deletes nothing, so it can't be combined with `--force-delete` (usage error).
 - `--auto` can't be combined with `PAGE` or `--render-only` (usage error).
 - All other combinations are valid.
-- Paths are fixed, relative to the current directory (= data repo root): `pages/`, `files/`, `.state.json`, `.raw/`.
+- Paths are fixed, relative to the current directory (= data repo root). See Project Structure – Data.
 - Exit codes (`update`): `0` success; `1` errors (fatal, or some pages failed – successful pages are still written); `2` usage error.
 - Progress, on stderr:
     - In a terminal: one live line with the numbers of pages, databases and rows read so far.
@@ -426,7 +448,7 @@ Notion has no single call that lists a whole workspace, and Search misses items 
 ### Walk
 
 1. **Find the starting points** with Search: the pages and databases at the top of the workspace, or whose parent isn't accessible. Notion guarantees that Search returns them, because they're shared directly.
-    - They go directly in `pages/`.
+    - They go directly in `data/`.
 2. **Read each page:**
     1. Retrieve the page: title, dates, parent, icon, cover.
     2. Get its Markdown and resolve its unknown blocks (see Conversions).
@@ -507,11 +529,11 @@ An item in the state and in scope that the run didn't find is deleted, after the
 
 ### Unknown Files
 
-The data repo is a replica of Notion: nobody else writes in `pages/` and `files/`. But if someone does it by mistake, the tool must not destroy their work.
+The data repo is a replica of Notion: nobody else writes in `data/` and `files/`. But if someone does it by mistake, the tool must not destroy their work.
 
-- **Unknown file:** a file in `pages/` that isn't in the state, or a file in `files/` without the ID that the tool gives.
-    - Hidden files (e.g. `.DS_Store`) don't count.
-- Each run moves the unknown files to `quarantine/`, where they keep their path: `quarantine/pages/todo.md`.
+- **Unknown file:** a file in `data/` that isn't in the state, or a file in `files/` without the ID that the tool gives.
+    - Hidden files (e.g. `.DS_Store`) and `data/_emojis.tsv` don't count.
+- Each run moves the unknown files to `quarantine/`, where they keep their path: `quarantine/data/todo.md`.
     - If the name exists there already, the file gets a suffix (see Naming – Collisions).
 - The run isn't blocked, and its exit code doesn't change. The summary lists the files, and the commit message gives their number.
 - `quarantine/` is committed. Otherwise, a run on GitHub would lose the files.
@@ -523,9 +545,9 @@ The data repo is a replica of Notion: nobody else writes in `pages/` and `files/
 **Order of work:**
 
 1. Check Git, take the lock, then pull.
-2. **Read** Notion into `.raw/` (see Reading Notion). Download new Notion-hosted files to `files/`.
+2. **Read** Notion into `raw/` (see Reading Notion). Download new Notion-hosted files to `files/`.
 3. **Plan:** compute the final path of every item, and what to add, update, move and delete.
-4. **Render** all items in scope, in memory, from `.raw/` and the plan.
+4. **Render** all items in scope, in memory, from `raw/` and the plan.
 5. Move unknown files to `quarantine/`. **Delete** the files of deleted items, the old files of moved ones, and the folders that are empty then.
 6. Save the state.
 7. **Write** the files whose content changed. Delete what no item uses anymore in `files/`.
@@ -533,10 +555,10 @@ The data repo is a replica of Notion: nobody else writes in `pages/` and `files/
 
 Rules:
 
-- **Read everything first, write after.** All final paths are known before the first page is written, so all links are right immediately. And if reading stops for any reason, `pages/` hasn't changed: the mirror is never half updated.
+- **Read everything first, write after.** All final paths are known before the first page is written, so all links are right immediately. And if reading stops for any reason, `data/` hasn't changed: the mirror is never half updated.
     - Exception: `files/` can already contain new files that no page uses yet. The next complete run uses or deletes them.
 - **Lock:** one run at a time per folder.
-    - The run holds `.raw/.lock` with `flock`. A second run stops with exit `1`: “already running”.
+    - The run holds `raw/.lock` with `flock`. A second run stops with exit `1`: “already running”.
     - The operating system releases the lock when the process ends, also after a crash.
 - **Moves are not file moves:** old files are deleted, new ones rendered. All deletions come before any writing, so swapped names (`A` → `B`, `B` → `A`) can't overwrite each other. Git detects renames by content: the history is the same.
 - **Item that can't be read** (error after all retries): its files stay as they are, and nothing is deleted in this run. The run ends with exit `1`.
@@ -550,14 +572,14 @@ Rules:
 After an interruption while reading (crash, Ctrl-C, no network), the next run starts again and reads everything.
 
 - It doesn't continue the previous run. What that one read is old, so it must be read again anyway to be exact.
-- Nothing is lost: `pages/` hasn't changed.
+- Nothing is lost: `data/` hasn't changed.
 
 
 ## Git Integration
 
 Same code path on a machine and on GitHub (`git.py`, via the `git` CLI). Skipped entirely on `--dry-run`. A data repo is always a Git repo.
 
-**Tool files** = `pages/`, `files/`, `quarantine/`, `emojis.tsv`, `.state.json`: written only by the tool, one run at a time (see Execution). The user's own files and commits are never touched.
+**Tool files** = `data/`, `files/`, `quarantine/`, `state.json`: written only by the tool, one run at a time (see Execution). The user's own files and commits are never touched.
 
 - **Before the run:**
     - Refuse (exit `1`, clear message) if the current directory isn't the root of a Git repo, a merge, rebase or cherry-pick is in progress, or HEAD is detached.
@@ -581,9 +603,11 @@ Same code path on a machine and on GitHub (`git.py`, via the `git` CLI). Skipped
 
 ## Raw Content
 
-Path: `.raw/`
+Path: `.notion-mirror/raw/`
 
-What the tool read from Notion. Not committed: it largely duplicates `pages/`. Deleting it is always safe.
+What the tool read from Notion. Not committed: it largely duplicates `data/`. Deleting it is always safe.
+
+The folder contains its own `.gitignore` with `*`. So the `.gitignore` of the data repo doesn't have to name it, for example in a project that existed before `init`.
 
 It has three uses:
 
@@ -593,13 +617,13 @@ It has three uses:
 
 Content:
 
-- One JSON file per item, `.raw/<id>.json`:
+- One JSON file per item, `raw/<id>.json`:
     - `id`, `last_edited_time`, `fetched_at`
     - `fetch` format version. An entry with another version than the tool's counts as missing (see Format Versions).
     - page or row: metadata, properties, and the Markdown **after** unknown-block resolution
     - database: metadata, schema, first view, row order
-- `.raw/large-files.json`: the size of each file that's too large to download, by file ID. So `--render-only` can show it too.
-- `.raw/last-full-update`: the time when it started, in UTC.
+- `raw/large-files.json`: the size of each file that's too large to download, by file ID. So `--render-only` can show it too.
+- `raw/last-full-update`: the time when it started, in UTC.
 - Signed file URLs in it expire after ≈ 1 h. That's fine: files are downloaded while reading, and identified by the stable part of the URL.
 - Entries of deleted items are removed.
 - **On GitHub:** kept between runs with `actions/cache`.
@@ -610,7 +634,8 @@ Content:
 ## Output Layout
 
 ```
-pages/
+data/
+├── _emojis.tsv                     # see Custom Emojis
 ├── Projects.md
 ├── Projects/
 │   ├── Van Build.md
@@ -677,14 +702,20 @@ One function `safe_filename(title) -> str`. Replacement lists and their defaults
     - Not in `files/`: the ID in the name makes it unique (see Files).
 - Suffix `.{<n>}` before the extension, starting at 1: first item keeps the plain name, next ones get the first **free** number – applied identically to all files and the folder of the item.
 - Assignment ordered by `created_time` then ID, and **persisted in state** so a suffix never jumps to another item.
+- `_emojis` is reserved directly in `data/`, for `_emojis.tsv`. An item with this name gets a suffix.
 - Only names get suffixes – titles (front matter, `# Title` heading) stay exactly as in Notion.
 
 
 ## Links
 
-- All local links use **angle-bracket destinations**, relative to the linking file, without any encoding: `[Wiring](<Van Build/Wiring.md>)` (CommonMark; works in GitHub, VS Code, Obsidian). `<` `>` `?` `#` can't occur in names (sanitized).
+- **Paths:** the same rule in Markdown, TSV and YAML.
+    - To a page or a database: relative to the file that contains the path.
+    - To a file in `files/`: from the root of the data repo, `/files/<filename>`.
+        - So the path is the same everywhere: one search finds all the pages that use the file. It doesn't change when a page moves.
+        - It works on GitHub. In VS Code, the data repo must be the open folder. Simple Markdown previewers don't show the images.
+- All local links use **angle-bracket destinations**, without any encoding: `[Wiring](<Van Build/Wiring.md>)` (CommonMark; works in GitHub, VS Code, Obsidian). `<` `>` `?` `#` can't occur in names (sanitized).
 - Titles in links and in the title heading: characters with a meaning in Markdown are escaped with `\`.
-- A target is local if it exists in the state file (anything exported, not only the current run's scope) or in this run's plan → relative link. Otherwise (never exported, not shared with the integration) → keep the Notion URL unchanged.
+- A target is local if it exists in the state file (anything exported, not only the current run's scope) or in this run's plan → local link. Otherwise (never exported, not shared with the integration) → keep the Notion URL unchanged.
     - A Notion URL can contain the ID of the database or of its data source: both are looked up.
     - A linked database leads to its original, by the ID of the data source in its tag.
     - A tag with a label becomes a normal link to the Notion URL. A mention without label stays a tag.
@@ -712,7 +743,7 @@ Front matter, then body.
 - `_notion` first (Notion metadata, can't clash with DB property names), then `title` – or, for DB rows, all properties (see Databases).
 - `_notion` keys in this order: `id`, `url`, `created`, `updated`, `icon`, `cover`.
     - `template: true` comes last, only for database templates.
-    - `icon`: emoji as-is; custom (uploaded) icon → downloaded to `files/`, relative path; external URL → kept. Omitted when none.
+    - `icon`: emoji as-is; custom (uploaded) icon → downloaded to `files/`, path of the file; external URL → kept. Omitted when none.
         - Icon of Notion's own set: the API gives no image, only its name and color → `<name> (<color>)`.
     - `cover`: same rules. Omitted when none.
 - Dates: ISO 8601 UTC with `Z`, as strings.
@@ -782,7 +813,7 @@ Kept deliberately simple: Pascal almost never uploads files to Notion (files liv
     - `<id>`: the file's identity (see below), without dashes.
     - So two files never have the same name, and the tool knows which files it already has without the state file.
     - If the sanitized name changes (e.g. after a change in the settings), the file with the same ID is renamed.
-- Any `source`/URL on Notion's file hosts (S3 `prod-files-secure…`, `file.notion.so`, etc.) → download, replace by relative link (per Links), **no query string/signature**. External URLs untouched.
+- Any `source`/URL on Notion's file hosts (S3 `prod-files-secure…`, `file.notion.so`, etc.) → download, replace by local link (per Links), **no query string/signature**. External URLs untouched.
     - Hosts seen in a real workspace: `prod-files-secure.s3.us-west-2.amazonaws.com`, `s3-us-west-2.amazonaws.com`.
 - Uploaded icons of callouts: the Markdown has no usable link (see `notion.md` – Common Facts). Only for the pages that have one, read their blocks to find it.
 - Download while reading, right after the item's content. Signed URLs expire after ≈ 1 h, and reading everything can last longer.
@@ -799,11 +830,12 @@ Kept deliberately simple: Pascal almost never uploads files to Notion (files liv
 
 ## Custom Emojis
 
-Path: `emojis.tsv`
+Path: `data/_emojis.tsv`
 
 In a text, Notion only gives the name of a custom emoji (`:name:`). This file links each name to its image.
 
-- One row per custom emoji of the workspace, sorted by name. Columns: `name`, `file` (relative path of the image), `id`.
+- It isn't a database of Notion. The `_` shows it, and the name is reserved (see Naming – Collisions).
+- One row per custom emoji of the workspace, sorted by name. Columns: `name`, `file` (path of the image), `id`.
 - Same format as the databases' TSV files (see TSV).
 - The images are in `files/`, like all other files.
 - Source: List custom emojis, on every run of everything.
@@ -832,7 +864,7 @@ Property mapping (YAML; empty values → `null` / `[]`, keep keys present for st
 | url, email, phone_number           | string                                                                                    |
 | people, created_by, last_edited_by | list of names (fallback to user ID if name unavailable)                                   |
 | relation                           | list of relative paths if exported, else Notion URLs (fetch all pages if > 25 references) |
-| files                              | list of relative `files/` paths (Notion-hosted) or URLs (external)                        |
+| files                              | list of paths (Notion-hosted) or URLs (external)                                          |
 | formula                            | computed value (string/number/bool/date)                                                  |
 | rollup                             | computed value(s) (number, date, or list)                                                 |
 | unique_id                          | `PREFIX-123`                                                                              |
@@ -887,9 +919,9 @@ Not exported. The first view only sets the TSV's column order and row sort (see 
 
 ## State File
 
-Path: `.state.json`
+Path: `.notion-mirror/state.json`
 
-Committed at repo root. Pretty-printed (indent 2, sorted keys) for readable diffs. Shape:
+Committed. Pretty-printed (indent 2, sorted keys) for readable diffs. Shape:
 
 ```json
 {
@@ -901,7 +933,7 @@ Committed at repo root. Pretty-printed (indent 2, sorted keys) for readable diff
     "<id>": {
       "type": "page | row | template | database",
       "database_id": "<id>",
-      "path": "pages/Projects/Van Build.md",
+      "path": "data/Projects/Van Build.md",
       "parent": "<id>",
       "title": "Van Build",
       "last_edited_time": "2026-12-07T18:40:00Z"
@@ -916,7 +948,7 @@ Committed at repo root. Pretty-printed (indent 2, sorted keys) for readable diff
     - keep collision suffixes stable
     - link to items outside the scope of a `PAGE` run
 - It contains nothing that changes on every run (e.g. the date of the run). So a run without changes makes no commit.
-- If the state file is missing → export everything; refuse to run (exit `1`) if `pages/` isn't empty (`.gitkeep` doesn't count), with an explanatory message: `.state.json` is missing but `pages/` isn't empty – the state file was deleted, or this isn't a new export; restore `.state.json` (e.g. from Git) or empty the folder.
+- If the state file is missing → export everything; refuse to run (exit `1`) if `data/` isn't empty (`.gitkeep` doesn't count), with an explanatory message: `state.json` is missing but `data/` isn't empty – the state file was deleted, or this isn't a new export; restore `state.json` (e.g. from Git) or empty the folder.
     - `files/` doesn't count: an interrupted first run already leaves files there.
 - `versions`: see Format Versions.
 
@@ -927,8 +959,8 @@ A tool upgrade usually needs no special handling: the next run renders everythin
 
 | Version | Stored in            | Bump when                                     | Effect when the stored value is lower           |
 | ------- | -------------------- | --------------------------------------------- | ----------------------------------------------- |
-| `state` | `.state.json`        | the structure of the state file changes       | migration functions run in sequence (see below) |
-| `fetch` | each file in `.raw/` | what's read or stored in `.raw/` changes      | the entry counts as missing                     |
+| `state` | `state.json`         | the structure of the state file changes       | migration functions run in sequence (see below) |
+| `fetch` | each file in `raw/`  | what's read or stored in `raw/` changes       | the entry counts as missing                     |
 
 - **State migrations:** (from version 2 on) one small function per step in `migrations.py`, named `<format type>_<target revision>()`, e.g. `state_3(state: dict) -> dict` (from 2 to 3), registered in order.
     - On load, the tool applies every step from the stored version to the current one. So upgrades can skip releases.
@@ -941,14 +973,14 @@ A tool upgrade usually needs no special handling: the next run renders everythin
 
 ## Settings
 
-Path: `settings.yaml`
+Path: `.notion-mirror/settings.yaml`
 
 Referenced in this spec as `settings.<key path>`, e.g. `settings.naming.max_length`.
 
 Two files, loaded in this order:
 
 1. `default-settings.yaml` in the tool package – every key with its default value and a short explanation; single source of truth for defaults and for the list of valid keys. This document only describes what the settings do.
-2. `settings.yaml` at the data repo root (optional, committed) – only the keys to override.
+2. `settings.yaml` in the data repo (optional, committed) – only the keys to override.
 
 - Merge: mappings merged key by key; scalars and lists replace the default.
     - An empty key (`null`) is an empty list for the settings that are lists.
@@ -1042,6 +1074,8 @@ Decided during the design discussion (08-19 Dec 2026) – don't re-propose witho
 - **Collision suffixes:** `.2` (ambiguous with dotted titles), `[n]` (glob chars, breaks Obsidian links), `(n)` (common in titles), `__n` (looks like an ID), ` {n}` (less clear) → `.{n}`.
 - **Slug/URL-safe file names:** ruin French titles.
 - **Top-level `databases/` folder** or `<DB Name>/__<DB Name>.tsv`: loses tree context, name clashes.
+- **A folder `notion/`** for the whole mirror: the long-term goal is to leave Notion.
+- **File paths:** relative ones like `../../../files/…` (long, and they change when the page moves); `@/files/…` (a convention of JavaScript projects, which no Markdown tool knows).
 - **Toggles:** custom `#>`/`#<` syntax (not a CommonMark heading; open/closed state not in the API); `<details>` for toggle lists (doesn't mix with bullet lists).
 - **Two runners for the same data repo** (e.g. GitHub + Mac): two raw caches, conflicts to handle → one runner per repo.
 - **Reading only the changes** (Search + edit dates): faster, but not exact.
@@ -1089,7 +1123,7 @@ Flat `files/` works for Pascal (almost no uploads). Users who paste screenshots 
 | ----------------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------------------------- |
 | A. Flat (current)       | `files/image.{<id>}.png`                  | Simplest                                | Meaningless names, one big folder                       |
 | B. Mirror the page tree | `files/Projects/Van Build/image.png`      | Context from the path, small collisions | Files move when pages move; shared files need one place |
-| C. Next to the page     | `pages/Projects/Van Build/image.png`      | Closest to the content                  | Mixes files with sub-pages in `Name/` folders           |
+| C. Next to the page     | `data/Projects/Van Build/image.png`       | Closest to the content                  | Mixes files with sub-pages in `Name/` folders           |
 | D. Content-addressed    | `files/3f9a…c2.png`                       | Stable, natural de-duplication          | Unreadable names                                        |
 
 - Recommendation: `settings.files.layout: flat | tree` (A default, B for heavy uploaders); a file used by several pages lives under the first page by `created_time`.

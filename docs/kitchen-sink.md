@@ -17,7 +17,7 @@ A page tree in Notion with one example of everything the tool must handle. How t
 6. Prepare `.sandbox/`:
     1. Run `git init .sandbox`.
     2. Copy `.env.data.example` to `.sandbox/.env`, and fill in the token of this connection.
-    3. Create `.sandbox/.gitignore` with two lines: `.env` and `.raw/`.
+    3. Create `.sandbox/.gitignore` with one line: `.env`.
 7. Follow “Before You Run the Tool” in the page “Manual”. You can already do it while the script creates the others.
 
 To start again, for example after a change in `kitchen-sink/`, repeat only steps 4 and 7. The script asks for a confirmation, then replaces the content of the three pages. They stay the same pages, so their access doesn’t change. Don’t delete them by hand: the script would create new ones, without this access.
@@ -39,7 +39,7 @@ To start again, for example after a change in `kitchen-sink/`, repeat only steps
 
 ### Exclude It From Your Real Data Repo
 
-If the production connection has access to the root page, exclude this page: add its ID to `exclude` in `settings.yaml`. Reasons:
+If the production connection has access to the root page, exclude this page: add its ID to `exclude` in `.notion-mirror/settings.yaml`. Reasons:
 
 - The Kitchen Sink contains only test content. It has no place in your real mirror.
 - Each run of the script deletes and creates again more than 50 pages and rows. That’s more than `settings.deletion.max_items`. So the next run of the tool would delete nothing and end with an error, until you use `--force-delete`.

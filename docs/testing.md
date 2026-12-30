@@ -12,21 +12,21 @@ A new data repo needs no test: `init` checks the token and the shared pages (see
 
 ## Automated Tests
 
-- **Unit tests:** naming/sanitizing/collisions (incl. first free suffix, fullwidth, final `.md`), link rewriting (incl. database ID vs data source ID), Markdown conversions (toggles, colors, headings), media rewriting, unknown-block resolution (nested, 404, unsupported types), property → YAML/TSV mapping, TSV escaping, `default-settings.yaml` loads, settings merge + unknown keys, state migrations (one sample state file per past version), format-version checks (older tool refuses to run), runner detection (GitHub, local, inside Actions), workflow form fields = CLI options, values given by the workflow = inputs of the action, variables set by the action = those that the code reads, `defaults` in the replacement rules.
+- **Unit tests:** naming/sanitizing/collisions (incl. first free suffix, fullwidth, final `.md`), link rewriting (incl. database ID vs data source ID, paths to `files/`), Markdown conversions (toggles, colors, headings), media rewriting, unknown-block resolution (nested, 404, unsupported types), property → YAML/TSV mapping, TSV escaping, `default-settings.yaml` loads, settings merge + unknown keys, state migrations (one sample state file per past version), format-version checks (older tool refuses to run), runner detection (GitHub, local, inside Actions), workflow form fields = CLI options, values given by the workflow = inputs of the action, variables set by the action = those that the code reads, `defaults` in the replacement rules.
 - **Run tests** (fake API):
     - Changes: new, changed, moved and deleted items, deleted row, swapped names, links to items added in the same run, renamed relation target.
     - Run without changes: no file written, no commit.
     - Finding items: sub-page unknown to Search, item that only Search knows, page moved during the run.
     - Deletions: item that can't be read → nothing deleted, incomplete query results, mass-delete guard.
-    - Interruptions: `pages/` unchanged while reading, repaired by the next run while writing.
+    - Interruptions: `data/` unchanged while reading, repaired by the next run while writing.
     - `PAGE`: nothing outside the scope changes, parent not in the state.
     - `--render-only`, incl. an entry older than the state.
     - `--auto`: too early, old enough, unknown time. Which updates save the time.
     - Second run while one is in progress.
     - Unknown files: moved to `quarantine/`, same name twice, new page with the same name.
-    - Custom emojis: none, several, one also used as a page icon.
-- **Git tests** on temporary repos: rebase in progress, detached HEAD, leftovers of an interrupted run, user's own commits and changes kept, push rejected then rebased, conflict → rebase aborted, no remote, empty `pages/` and `files/`, case-only rename.
-- **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, missing `gh`, wrong token, no shared page, public repo. For the `local` runner: warnings about `.env`, other runner than before. Schedule file with both runners: launchd, cron, start times changed by the user.
+    - Custom emojis: none, several, one also used as a page icon, an item with the name `_emojis`.
+- **Git tests** on temporary repos: rebase in progress, detached HEAD, leftovers of an interrupted run, user's own commits and changes kept, push rejected then rebased, conflict → rebase aborted, no remote, empty `data/` and `files/`, case-only rename.
+- **`init` tests** on temporary folders, with fake `gh` and Notion: empty folder, second run changes nothing, existing files kept, existing `pyproject.toml` with and without the tool, or with uncommitted changes, missing `gh`, wrong token, no shared page, public repo. For the `local` runner: warnings about `.env`, other runner than before. Schedule file with both runners: launchd, cron, start times changed by the user.
 - **`wipe` tests** (fake API): confirmation refused, unknown files, missing state, run in progress, started on GitHub, inside Actions, next run gives the same files.
 - **`status` and `cron` tests** with a fake `gh`: exit codes, banners, disabled workflow, no network, schedule file of the machine. Schedules: simple and other patterns, time zones, months without the 31st.
 - **Golden files:** rendering of the fixtures compared with committed expected outputs – any output change fails until the expected files are updated.
