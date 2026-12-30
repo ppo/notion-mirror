@@ -24,6 +24,10 @@ CRON_DIR = Path("/etc/cron.d")
 _LAUNCHD_FIELDS = ("Minute", "Hour", "Day", "Month", "Weekday")
 
 
+class ScheduleError(Exception):
+    """The schedule file can't be created."""
+
+
 # The schedule file
 
 
@@ -40,6 +44,9 @@ def schedule_file() -> Path:
 def schedule_text() -> str:
     """Return the text of the schedule file. It needs full paths, without the `PATH` of a shell."""
     folder, uv = str(Path.cwd()), shutil.which("uv") or "uv"
+    if re.search(r"[\x00-\x1f\x7f]", folder):
+        # In a cron file, the text after a line break would be a job of its own.
+        raise ScheduleError(f"the path of this folder contains a control character: {folder!r}")
     programs = [shutil.which(name) for name in ("uv", "git", "gh")]
     folders = [str(Path(program).parent) for program in programs if program]
     values = {

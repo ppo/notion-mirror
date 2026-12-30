@@ -118,7 +118,9 @@ def _init_for_this_machine() -> str:
 def _create_schedule() -> None:
     """Create the file that makes this machine start the tool. Only the user can activate it."""
     path = local.schedule_file()
-    if not path.exists():
+    if path.exists():
+        print(f"⚠️ `{path}` already exists: check it before you activate it")
+    else:
         path.write_text(local.schedule_text(), "utf-8")
         print(f"Created `{path}`")
     if not git.is_ignored(path):

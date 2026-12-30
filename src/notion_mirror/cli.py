@@ -18,6 +18,7 @@ from notion_mirror.repo.quarantine import QUARANTINE_DIR
 from notion_mirror.repo.state import StateError
 from notion_mirror.runners import github
 from notion_mirror.runners.github import GitHubError
+from notion_mirror.runners.local import ScheduleError
 from notion_mirror.settings import SettingsError
 from notion_mirror.status import local_time, show_runs, show_status
 from notion_mirror.wipe import wipe
@@ -40,6 +41,7 @@ EXPECTED_ERRORS = (
     LockError,
     NotionError,
     RenderError,
+    ScheduleError,
     SettingsError,
     StateError,
 )

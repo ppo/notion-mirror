@@ -334,12 +334,14 @@ def test_schedule_with_github(workspace, github, answers, capsys):
 
 
 def test_schedule_file_is_kept(workspace, machine, answers, capsys):
-    """A file that the user changed stays. If Git doesn't ignore it, there's a warning."""
+    """A file that exists already stays, with a warning. Another one if Git doesn't ignore it."""
     local.schedule_file().write_text("mine")
     Path(".gitignore").write_text(".env\n")
     assert run(["init", "--runner", "local", "--schedule"]) == 0
     assert local.schedule_file().read_text() == "mine"
-    assert f"⚠️ Add `/{local.schedule_file()}` to `.gitignore`" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert f"⚠️ `{local.schedule_file()}` already exists: check it" in output
+    assert f"⚠️ Add `/{local.schedule_file()}` to `.gitignore`" in output
 
 
 def test_local_with_public_remote(workspace, http, machine, answers, capsys):
@@ -447,6 +449,14 @@ def test_cron_file(github, monkeypatch):
     assert " ".join(words[4:]) == (
         "run --locked notion-mirror --auto 2>&1 | logger -t notion-mirror"
     )
+
+
+def test_folder_with_a_line_break(workspace, machine, answers, monkeypatch, capsys):
+    """It's refused, because cron would see a second job."""
+    in_folder("x\n* * * * * root id #", monkeypatch)
+    assert run(["init", "--runner", "local", "--schedule"]) == 1
+    assert "contains a control character" in capsys.readouterr().err
+    assert not local.schedule_file().exists()
 
 
 def test_start_times(machine):

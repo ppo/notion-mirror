@@ -279,7 +279,7 @@ Steps:
             - The tool asks the Git host without login. So it needs no `gh`, and works with any host.
             - If the host doesn't answer, the tool says nothing.
         3. Warn if `.env` isn't in `.gitignore`, or if the token isn't in `.env` (see Schedule).
-9. With `--schedule`: create the schedule file (see Schedule). Warn if `.gitignore` doesn't contain it.
+9. With `--schedule`: create the schedule file (see Schedule). Warn if it already exists, or if `.gitignore` doesn't contain it.
 10. Print what's left to do.
     - With `--schedule`: the command that activates the schedule file.
     - With `local`, without `--schedule`: say that nothing starts by itself, and name the option.
