@@ -19,7 +19,7 @@ EMOJI = {
 def token():
     """Create a `.env` with a token, and settings without speed limit."""
     Path(".env").write_text("NOTION_TOKEN=secret\n")
-    Path("settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
+    Path(".notion-mirror/settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def workspace(notion, http):
 
 def raw(number: int) -> dict:
     """Return the raw entry of an item."""
-    return json.loads(Path(f".raw/{short_id(number)}.json").read_text())
+    return json.loads(Path(f".notion-mirror/raw/{short_id(number)}.json").read_text())
 
 
 def test_everything(workspace, capsys):
@@ -43,7 +43,7 @@ def test_everything(workspace, capsys):
     assert raw(2)["markdown"] == "Text"
     assert raw(2)["parent_item"] == short_id(1)
     assert Path(f"files/bufo.{{{short_id(81)}}}.png").exists()
-    assert json.loads(Path(".raw/emojis.json").read_text()) == [EMOJI]
+    assert json.loads(Path(".notion-mirror/raw/emojis.json").read_text()) == [EMOJI]
     output = capsys.readouterr().out
     assert "Pages:         2\n" in output
     assert "Errors:        0" in output
@@ -75,7 +75,7 @@ def test_one_page(workspace):
 
 def test_exclude_accepts_urls(workspace):
     """`exclude` can contain URLs, not only IDs."""
-    Path("settings.yaml").write_text(f"exclude:\n  - {url(2)}\n")
+    Path(".notion-mirror/settings.yaml").write_text(f"exclude:\n  - {url(2)}\n")
     assert run([]) == 0
     assert RawCache().ids() == {short_id(1)}
 
@@ -84,7 +84,7 @@ def test_entry_of_another_version(workspace):
     """An entry with another format version counts as missing."""
     run([])
     entry = raw(1)
-    Path(f".raw/{short_id(1)}.json").write_text(json.dumps(entry | {"fetch": 0}))
+    Path(f".notion-mirror/raw/{short_id(1)}.json").write_text(json.dumps(entry | {"fetch": 0}))
     assert RawCache().load(short_id(1)) is None
     assert RawCache().load(short_id(2)) == raw(2)
 

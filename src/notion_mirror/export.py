@@ -15,12 +15,13 @@ from notion_mirror.notion.client import NotionClient, NotionError
 from notion_mirror.notion.ids import notion_url, parse_id
 from notion_mirror.notion.tree import Walk
 from notion_mirror.render.databases import render_emojis, render_schema, render_tsv
-from notion_mirror.render.links import PAGES_DIR, Item, Links, Mirror
+from notion_mirror.render.links import DATA_DIR, EMOJIS_TSV, Item, Links, Mirror
 from notion_mirror.render.markdown import render_page
 from notion_mirror.render.naming import Naming
 from notion_mirror.render.properties import utc
 from notion_mirror.repo import git
 from notion_mirror.repo.cache import (
+    RAW_DIR,
     UNFINISHED_FILE,
     RawCache,
     load_last_full_update,
@@ -43,9 +44,8 @@ from notion_mirror.repo.state import (
     save_state,
     tool_version,
 )
-from notion_mirror.settings import SettingsError, load_settings, load_token
+from notion_mirror.settings import TOOL_DIR, SettingsError, load_settings, load_token
 
-EMOJIS_TSV = "emojis.tsv"
 # How old the last full update must be for `--auto`. That's a day minus a margin, because two starts
 # are never exactly 24 h apart.
 AUTO_INTERVAL = timedelta(hours=23)
@@ -79,7 +79,7 @@ class Options:
 
 @dataclass
 class Reading:
-    """What a run knows about Notion, from the API or from `.raw/`."""
+    """What a run knows about Notion, from the API or from `raw/`."""
 
     entries: list[dict[str, Any]]
     deleted: set[str] = field(default_factory=set)
@@ -152,7 +152,7 @@ def update(options: Options) -> Summary | None:
             git.pull()
         settings = load_settings()
         state = load_state()
-        check_pages(state)
+        check_data(state)
         state = state or {}
         if not options.dry_run:
             create_folders()
@@ -187,18 +187,19 @@ def _is_due(now: datetime) -> bool:
     return last is None or not timedelta() <= now - last < AUTO_INTERVAL
 
 
-def check_pages(state: dict[str, StateItem] | None) -> None:
+def check_data(state: dict[str, StateItem] | None) -> None:
     """Refuse to run if the state is missing: without it, the tool doesn't know its files."""
-    if state is None and next(visible_files(PAGES_DIR), None):
+    if state is None and next(visible_files(DATA_DIR), None):
         raise RenderError(
-            f"`{STATE_FILE}` is missing, but `{PAGES_DIR}/` isn't empty. If the file was deleted,"
+            f"`{STATE_FILE}` is missing, but `{DATA_DIR}/` isn't empty. If the file was deleted,"
             " restore it, for example from Git. Otherwise, empty the folder."
         )
 
 
 def create_folders() -> None:
-    """Create `pages/` and `files/`. A `.gitkeep` makes Git keep them when they're empty."""
-    for folder in (Path(PAGES_DIR), FILES_DIR):
+    """Create the folders. A `.gitkeep` makes Git keep `data/` and `files/` when they're empty."""
+    TOOL_DIR.mkdir(exist_ok=True)
+    for folder in (Path(DATA_DIR), FILES_DIR):
         folder.mkdir(exist_ok=True)
         if not (folder / git.GITKEEP).exists():
             (folder / git.GITKEEP).touch()
@@ -210,7 +211,7 @@ def create_folders() -> None:
 def _read_notion(
     options: Options, settings: dict[str, Any], state: dict[str, StateItem], progress: "Progress"
 ) -> Reading:
-    """Read the given pages and what's below them, or everything, into `.raw/` and `files/`."""
+    """Read the given pages and what's below them, or everything, into `raw/` and `files/`."""
     client = NotionClient(load_token(), settings["api"]["requests_per_second"])
     cache = RawCache()
     files = FileStore(settings["files"]["max_size_mb"], Naming(settings["naming"]))
@@ -309,16 +310,16 @@ def _read_notion(
 
 
 def _read_cache(options: Options, state: dict[str, StateItem]) -> Reading:
-    """Return what's in `.raw/`, without calling Notion."""
+    """Return what's in `raw/`, without calling Notion."""
     if UNFINISHED_FILE.exists():
         log.warning(
-            "The last run was interrupted: `.raw/` contains old and new content,"
+            f"The last run was interrupted: `{RAW_DIR}/` contains old and new content,"
             " and so will the mirror until the next run"
         )
     cache = RawCache()
     entries = {entry["id"]: entry for entry in cache.load_all() if not _is_outdated(entry, state)}
     if not entries:
-        raise RenderError("`.raw/` contains nothing to render")
+        raise RenderError(f"`{RAW_DIR}/` contains nothing to render")
     missing = (cache.ids() | set(state)) - set(entries)
     emojis = cache.load_emojis()
     if options.pages:
@@ -331,13 +332,15 @@ def _read_cache(options: Options, state: dict[str, StateItem]) -> Reading:
         }
         tops = [databases.get(page, page) for page in options.pages]
         if unknown := [page for page in tops if page not in parents]:
-            raise RenderError(f"{notion_url(unknown[0])} isn't in `.raw/`")
+            raise RenderError(f"{notion_url(unknown[0])} isn't in `{RAW_DIR}/`")
         scope = items_below(tops, parents)
         entries = {item_id: entry for item_id, entry in entries.items() if item_id in scope}
         missing &= scope
         emojis = None
     if missing:
-        log.warning("%d items not rendered: `.raw/` doesn't contain their content", len(missing))
+        log.warning(
+            "%d items not rendered: `%s/` doesn't contain their content", len(missing), RAW_DIR
+        )
     # Items that a run with `PAGE` wrote, although their parent isn't in the mirror.
     folders = {
         item.parent: os.path.dirname(item.path)
@@ -387,7 +390,7 @@ def _write(
         output[EMOJIS_TSV] = render_emojis(reading.emojis, Links(mirror, EMOJIS_TSV))
     # Compared with the files, not with the last run: so this also repairs them. The names are
     # compared too, because macOS also finds a file if the case of its name is different.
-    on_disk = {*visible_files(PAGES_DIR), EMOJIS_TSV}
+    on_disk = set(visible_files(DATA_DIR))
     unknown = unknown_files(state)
     changed = {
         path
@@ -418,7 +421,7 @@ def _write(
 
 
 def _render_items(mirror: Mirror, cache: RawCache) -> dict[str, str]:
-    """Return the text of all files in `pages/`, by path."""
+    """Return the text of all files in `data/`, by path."""
     output = {}
     for item in mirror.items.values():
         links = Links(mirror, item.file, item.url)
@@ -481,10 +484,11 @@ def _files_of(item: StateItem) -> tuple[str, ...]:
 
 
 def unknown_files(state: dict[str, StateItem]) -> set[str]:
-    """Return the files in `pages/` and `files/` that the tool didn't write."""
+    """Return the files in `data/` and `files/` that the tool didn't write."""
     known = {path for item in state.values() for path in _files_of(item)}
+    known.add(EMOJIS_TSV)
     known |= {(FILES_DIR / name).as_posix() for name in local_files().values()}
-    return {*visible_files(PAGES_DIR), *visible_files(FILES_DIR)} - known
+    return {*visible_files(DATA_DIR), *visible_files(FILES_DIR)} - known
 
 
 def visible_files(top: str | Path) -> Iterator[str]:
@@ -497,10 +501,10 @@ def _delete_files(paths: Iterable[str]) -> None:
     """Delete files, then the folders that are empty."""
     for path in paths:
         Path(path).unlink()
-    for folder, _, _ in os.walk(PAGES_DIR, topdown=False):
+    for folder, _, _ in os.walk(DATA_DIR, topdown=False):
         path = Path(folder)
         content = {child.name for child in path.iterdir()}
-        if path != Path(PAGES_DIR) and content <= IGNORED_FILES:
+        if path != Path(DATA_DIR) and content <= IGNORED_FILES:
             for name in content:
                 (path / name).unlink()
             path.rmdir()

@@ -69,7 +69,7 @@ class Walk:
     ) -> None:
         """Prepare a walk. `read_everything` or `read_only` starts it."""
         self.counts: Counter[str] = Counter()  # Items read, per kind.
-        self.seen: set[str] = set()  # IDs of the items read, in `.raw/`.
+        self.seen: set[str] = set()  # IDs of the items read, in `raw/`.
         self.errors: list[str] = []
         self.moved: dict[str, str | None] = {}  # Item → its real parent (see `_fix_places`).
         self._client = client

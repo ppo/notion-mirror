@@ -165,7 +165,9 @@ def test_new_name_after_a_change_in_the_settings(http, store):
     """The file gets its new name, without another download."""
     route = http.get(url__startswith=HOST).mock(return_value=httpx.Response(200, content=b"x"))
     store.download(URL)
-    Path("settings.yaml").write_text("naming:\n  replacements:\n    - ['photo', 'picture']\n")
+    Path(".notion-mirror/settings.yaml").write_text(
+        "naming:\n  replacements:\n    - ['photo', 'picture']\n"
+    )
     new_store().download(URL)
     assert local_files() == {FILE_ID: f"My picture.{{{FILE_ID}}}.png"}
     assert route.call_count == 1

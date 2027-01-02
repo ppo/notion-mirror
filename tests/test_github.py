@@ -100,7 +100,7 @@ def test_action_saves_the_cache_after_errors():
     *_, restore, update, save = action_steps().values()
     assert update["id"] == "update"
     assert save["if"] == "${{ !cancelled() }}"
-    assert save["with"]["path"] == restore["with"]["path"] == ".raw"
+    assert save["with"]["path"] == restore["with"]["path"] == ".notion-mirror/raw"
     assert save["with"]["key"] == f"${{{{ steps.{restore['id']}.outputs.cache-primary-key }}}}"
 
 
@@ -153,7 +153,7 @@ def test_run_on_github(notion, on_github, data_repo_on_github, monkeypatch):
     assert data_repo_on_github == []
     text = on_github.read_text()
     assert text.startswith("## Dry Run\n\n| Item | Result |\n| --- | --- |\n| Pages | 1 |\n")
-    assert text.endswith("\n\n### Changes\n\n- Added: `pages/Page 1.md`\n")
+    assert text.endswith("\n\n### Changes\n\n- Added: `data/Page 1.md`\n")
 
 
 def test_summary_is_safe_markdown(on_github):
@@ -189,7 +189,7 @@ def test_too_early_on_github(notion, on_github, outputs, monkeypatch):
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
     monkeypatch.setenv("TZ", "UTC")
     start = datetime.now(UTC) - timedelta(hours=2)
-    Path(".raw").mkdir()
+    Path(".notion-mirror/raw").mkdir()
     save_last_full_update(start)
     assert run([]) == 0
     assert on_github.read_text().startswith("## No Update Needed Yet\n\n| Item | Result |")
@@ -217,12 +217,12 @@ def test_start_from_a_machine(data_repo_on_github, capsys):
     captured = capsys.readouterr()
     assert "github.com/ppo/notion/actions/workflows/notion-mirror.yaml" in captured.out
     assert captured.err == ""
-    assert not Path(".raw").exists()
+    assert not Path(".notion-mirror/raw").exists()
 
 
 def test_local_changes(data_repo_on_github, caplog):
     """The tool warns about changes that GitHub can't see."""
-    Path("settings.yaml").touch()
+    Path(".notion-mirror/settings.yaml").touch()
     assert run([]) == 0
     assert "commit and push" in caplog.text
 

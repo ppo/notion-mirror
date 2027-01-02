@@ -41,16 +41,21 @@ if command == ["secret", "set"]:
     (github / "data.json").write_text(json.dumps(data))
 """
 UV = """
+import sys
 from pathlib import Path
 Path("uv.lock").touch()
+if sys.argv[1] == "add":
+    with Path("pyproject.toml").open("a") as file:
+        file.write(f"dependencies = ['{sys.argv[-1]}']")
 """
 
 SETUP = [
     ".github/dependabot.yml",
     ".github/workflows/notion-mirror.yaml",
     ".gitignore",
+    "CLAUDE.md",
+    "data/.gitkeep",
     "files/.gitkeep",
-    "pages/.gitkeep",
     "pyproject.toml",
     "uv.lock",
 ]
@@ -168,11 +173,71 @@ def test_after_a_problem(workspace, github, answers, monkeypatch, capsys):
 
 def test_existing_files_are_kept(workspace, github, answers):
     """A file of the user stays as it is. Other files aren't committed."""
-    Path("pyproject.toml").write_text("mine")
+    Path(".gitignore").write_text("mine")
     Path("notes.txt").write_text("mine")
     assert run(["init"]) == 0
-    assert Path("pyproject.toml").read_text() == "mine"
+    assert Path(".gitignore").read_text() == "mine"
     assert github.git("Notion", "ls-tree", "-r", "--name-only", "main") == SETUP
+
+
+@pytest.mark.parametrize(("text", "is_printed"), [("mine", True), ("mine, see /files/", False)])
+def test_existing_explanation(workspace, github, answers, capsys, text, is_printed):
+    """The `CLAUDE.md` of the user stays as it is. The text to add is printed if it's missing."""
+    Path("CLAUDE.md").write_text(text)
+    assert run(["init"]) == 0
+    assert Path("CLAUDE.md").read_text() == text
+    assert "CLAUDE.md" not in github.git("Notion", "ls-tree", "-r", "--name-only", "main")
+    output = capsys.readouterr().out
+    assert ("⚠️ Add this to `CLAUDE.md`" in output) == is_printed
+    assert ("_notion.id" in output) == is_printed
+
+
+def commit_project(text: str) -> None:
+    """Make the current folder a Git repo with a Python project."""
+    subprocess.run(["git", "init", "--quiet", "--initial-branch=main"], check=True)
+    Path("pyproject.toml").write_text(text)
+    subprocess.run(["git", "add", "pyproject.toml"], check=True)
+    subprocess.run(["git", "commit", "--quiet", "-m", "Mine"], check=True)
+
+
+def test_existing_project(workspace, github, answers, capsys):
+    """The tool is added to the project of the user, and committed for the runs on GitHub."""
+    commit_project("[project]\n")
+    Path("notes.txt").write_text("mine")
+    assert run(["init"]) == 0
+    text = "\n".join(github.git("Notion", "show", "main:pyproject.toml"))
+    source = "https://github.com/ppo/notion-mirror"
+    assert text == f"[project]\ndependencies = ['notion-mirror @ git+{source}']"
+    assert github.git("Notion", "ls-tree", "-r", "--name-only", "main") == SETUP
+    assert "Added Notion Mirror to `pyproject.toml`\n" in capsys.readouterr().out
+    assert git_status() == "?? notes.txt\n"
+
+
+def test_existing_project_with_the_tool(workspace, github, answers):
+    """Nothing is added twice, and the changes of the user aren't committed."""
+    commit_project("notion-mirror\n")
+    Path("pyproject.toml").write_text("notion-mirror\nchanged\n")
+    assert run(["init", "--runner", "github"]) == 0
+    assert github.git("Notion", "show", "main:pyproject.toml") == ["notion-mirror"]
+    assert git_status() == " M pyproject.toml\n"
+
+
+@pytest.mark.parametrize("text", ["changed\n", "changed\nnotion-mirror\n"])
+def test_existing_project_with_changes(workspace, github, answers, capsys, text):
+    """The user must commit first, also if only the tool isn't committed yet."""
+    commit_project("mine\n")
+    Path("pyproject.toml").write_text(text)
+    assert run(["init"]) == 1
+    assert "commit your changes in `pyproject.toml`" in capsys.readouterr().err
+    assert Path("pyproject.toml").read_text() == text
+    assert not Path("CLAUDE.md").exists()
+
+
+def test_existing_project_without_git(workspace, github, answers, capsys):
+    """A project that isn't in Git must be committed first too."""
+    Path("pyproject.toml").write_text("mine\n")
+    assert run(["init"]) == 1
+    assert "commit your changes" in capsys.readouterr().err
 
 
 def test_other_name(workspace, github, answers):
@@ -366,9 +431,10 @@ def test_local_again(workspace, machine, answers):
     assert Path(".env").read_text() == "NOTION_TOKEN=secret\n"
 
 
-@pytest.mark.parametrize("name", [".state.json", "pyproject.toml"])
+@pytest.mark.parametrize("name", [".notion-mirror/state.json", "pyproject.toml"])
 def test_existing_data_repo_stays_local(workspace, machine, answers, name):
     """A mirror that's updated by hand doesn't move to GitHub by itself."""
+    Path(name).parent.mkdir(exist_ok=True)
     Path(name).write_text('{"dependencies": "notion-mirror"}')
     assert run(["init"]) == 0
     assert not Path(".github").exists()

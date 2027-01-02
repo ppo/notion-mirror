@@ -12,34 +12,34 @@ from notion_mirror.repo.state import (
     save_state,
 )
 
-PAGE = StateItem("page", "pages/A.b.md", None, "A.b", "2026-12-24T10:00:00Z")
-DATABASE = StateItem("database", "pages/A.b/T.tsv", "1", "T", "2026-12-24T10:00:00Z", "9")
+PAGE = StateItem("page", "data/A.b.md", None, "A.b", "2026-12-24T10:00:00Z")
+DATABASE = StateItem("database", "data/A.b/T.tsv", "1", "T", "2026-12-24T10:00:00Z", "9")
 
 
 def test_save_and_load():
     """The state comes back unchanged, and the same state gives the same file."""
     assert load_state() is None
     save_state({"2": DATABASE, "1": PAGE})
-    text = Path(".state.json").read_text()
+    text = Path(".notion-mirror/state.json").read_text()
     assert load_state() == {"1": PAGE, "2": DATABASE}
     save_state({"1": PAGE, "2": DATABASE})
-    assert Path(".state.json").read_text() == text
+    assert Path(".notion-mirror/state.json").read_text() == text
     assert "database_id" not in json.loads(text)["items"]["1"]
 
 
 def test_newer_state():
     """The state of a newer version of the tool is refused."""
     save_state({})
-    data = json.loads(Path(".state.json").read_text())
+    data = json.loads(Path(".notion-mirror/state.json").read_text())
     data["versions"]["state"] = STATE_VERSION + 1
-    Path(".state.json").write_text(json.dumps(data))
+    Path(".notion-mirror/state.json").write_text(json.dumps(data))
     with pytest.raises(StateError, match="upgrade"):
         load_state()
 
 
 def test_stem():
     """Only the extension of the tool is removed."""
-    assert PAGE.stem == "pages/A.b"
+    assert PAGE.stem == "data/A.b"
 
 
 def test_items_below():

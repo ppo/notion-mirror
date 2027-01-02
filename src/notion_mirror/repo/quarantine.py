@@ -3,7 +3,9 @@
 from collections.abc import Iterable
 from pathlib import Path
 
-QUARANTINE_DIR = Path("quarantine")
+from notion_mirror.settings import TOOL_DIR
+
+QUARANTINE_DIR = TOOL_DIR / "quarantine"
 
 
 def move_to_quarantine(paths: Iterable[str]) -> list[str]:

@@ -9,7 +9,9 @@ from typing import Any
 
 import yaml
 
-SETTINGS_FILE = Path("settings.yaml")
+# What only makes sense with the tool.
+TOOL_DIR = Path(".notion-mirror")
+SETTINGS_FILE = TOOL_DIR / "settings.yaml"
 ENV_FILE = Path(".env")
 TOKEN_NAME = "NOTION_TOKEN"
 

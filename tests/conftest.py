@@ -169,6 +169,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def data_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Run each test in an empty data repo, without any real token or Git settings."""
     monkeypatch.chdir(tmp_path)
+    Path(".notion-mirror").mkdir()
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     # Without this, Git still reads `~/.config/git/ignore`.

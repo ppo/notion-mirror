@@ -78,4 +78,4 @@ def test_run(notion, http):
     assert run([]) == 0
     name = f"a.{{{short_id(90)}}}.png"
     assert Path("files", name).exists()
-    assert f'icon="../files/{name}"' in Path("pages/Page 1.md").read_text("utf-8")
+    assert f'icon="/files/{name}"' in Path("data/Page 1.md").read_text("utf-8")

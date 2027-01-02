@@ -28,7 +28,7 @@ BROKEN = httpx.Response(400, json={"code": "bad"})
 def token():
     """Create a `.env` with a token, and settings without speed limit."""
     Path(".env").write_text("NOTION_TOKEN=secret\n")
-    Path("settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
+    Path(".notion-mirror/settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
 
 
 def tag(*numbers: int) -> str:
@@ -59,14 +59,14 @@ def workspace(notion):
 
 
 def files() -> list[str]:
-    """Return the paths of all files in `pages/`, without `.gitkeep`."""
-    paths = Path("pages").rglob("[!.]*")
-    return sorted(path.relative_to("pages").as_posix() for path in paths if path.is_file())
+    """Return the paths of all files in `data/`, without `.gitkeep` and the custom emojis."""
+    paths = Path("data").rglob("[!._]*")
+    return sorted(path.relative_to("data").as_posix() for path in paths if path.is_file())
 
 
 def text(path: str) -> str:
-    """Return the text of a file in `pages/`."""
-    return Path("pages", path).read_text("utf-8")
+    """Return the text of a file in `data/`."""
+    return Path("data", path).read_text("utf-8")
 
 
 def commits() -> list[str]:
@@ -77,7 +77,7 @@ def commits() -> list[str]:
 
 def state() -> dict:
     """Return the items in the state file."""
-    return json.loads(Path(".state.json").read_text())["items"]
+    return json.loads(Path(".notion-mirror/state.json").read_text())["items"]
 
 
 # Changes
@@ -87,7 +87,7 @@ def test_first_run(workspace):
     """The state describes all items, and everything is committed."""
     assert state()[short_id(2)] == {
         "type": "page",
-        "path": "pages/A/B.md",
+        "path": "data/A/B.md",
         "parent": short_id(1),
         "title": "B",
         "last_edited_time": "2026-12-24T10:00:00Z",
@@ -96,15 +96,15 @@ def test_first_run(workspace):
         "Notion Mirror 0.1.0: 4 added, 0 updated, 0 moved, 0 deleted – 00:00:0"
     )
     status = subprocess.run(["git", "status", "--short"], capture_output=True, text=True)
-    assert status.stdout.splitlines() == ["?? .env", "?? .raw/", "?? settings.yaml"]
+    assert status.stdout.splitlines() == ["?? .env", "?? .notion-mirror/settings.yaml"]
     assert Path("files/.gitkeep").exists()
 
 
 def test_run_without_changes(workspace):
     """No file is written, and there's no commit."""
-    before = {path: path.stat().st_mtime_ns for path in Path("pages").rglob("*")}
+    before = {path: path.stat().st_mtime_ns for path in Path("data").rglob("*")}
     assert run([]) == 0
-    assert {path: path.stat().st_mtime_ns for path in Path("pages").rglob("*")} == before
+    assert {path: path.stat().st_mtime_ns for path in Path("data").rglob("*")} == before
     assert len(commits()) == 1
 
 
@@ -113,10 +113,10 @@ def test_changed_and_new_page(workspace):
     workspace.markdown(3, "New text\n" + mention(5))
     workspace.markdown(2, tag(3, 5))
     workspace.page(5, in_page(2), properties=title("E"))
-    before = Path("pages/D.md").stat().st_mtime_ns
+    before = Path("data/D.md").stat().st_mtime_ns
     assert run([]) == 0
     assert "New text\n[E](<E.md>)" in text("A/B/C.md")
-    assert Path("pages/D.md").stat().st_mtime_ns == before
+    assert Path("data/D.md").stat().st_mtime_ns == before
     assert "1 added, 2 updated, 0 moved, 0 deleted" in commits()[0]
 
 
@@ -136,7 +136,7 @@ def test_moved_page(workspace):
     workspace.page(2, in_page(4), tag(3), properties=title("B"))
     assert run([]) == 0
     assert files() == ["A.md", "D.md", "D/B.md", "D/B/C.md"]
-    assert not Path("pages/A").exists()
+    assert not Path("data/A").exists()
 
 
 def test_swapped_names(workspace):
@@ -153,12 +153,12 @@ def test_swapped_names(workspace):
 
 def test_new_case(workspace):
     """A folder with a new case is really renamed, also if Finder left a file in it."""
-    Path("pages/A/.DS_Store").touch()
+    Path("data/A/.DS_Store").touch()
     page = workspace.page(1, WORKSPACE, tag(2), properties=title("a"))
     workspace.in_search[0] = page
     assert run([]) == 0
     assert files() == ["D.md", "a.md", "a/B.md", "a/B/C.md"]
-    assert "A" not in os.listdir("pages")  # `exists()` ignores the case on macOS.
+    assert "A" not in os.listdir("data")  # `exists()` ignores the case on macOS.
 
 
 def test_suffixes_stay(workspace):
@@ -255,7 +255,7 @@ def test_unreadable_row_stays_in_the_table(notion):
 
 def test_too_many_deletions(workspace, capsys):
     """Above the limit, nothing is deleted, but everything else is done."""
-    Path("settings.yaml").write_text("deletion:\n  max_items: 1\n")
+    Path(".notion-mirror/settings.yaml").write_text("deletion:\n  max_items: 1\n")
     workspace.markdown(1, "New text")
     del workspace.objects[f"/pages/{short_id(2)}"], workspace.objects[f"/pages/{short_id(3)}"]
     assert run([]) == 1
@@ -268,7 +268,7 @@ def test_too_many_deletions(workspace, capsys):
 
 def test_newly_excluded(workspace):
     """An excluded page is deleted with everything below it, although it still exists."""
-    Path("settings.yaml").write_text(f"exclude:\n  - {short_id(2)}\n")
+    Path(".notion-mirror/settings.yaml").write_text(f"exclude:\n  - {short_id(2)}\n")
     assert run([]) == 0
     assert files() == ["A.md", "D.md"]
 
@@ -333,7 +333,7 @@ def test_interruption_while_writing(workspace, monkeypatch):
     assert run([]) == 0
     assert files() == ["A.md", "A/Newer.md", "A/Newer/C.md", "D.md"]
     assert "[Newer]" in text("D.md")
-    assert not Path("quarantine").exists()
+    assert not Path(".notion-mirror/quarantine").exists()
 
 
 def test_second_run_at_the_same_time(workspace, capsys):
@@ -351,24 +351,24 @@ def test_second_run_at_the_same_time(workspace, capsys):
 def test_unknown_files(workspace, capsys):
     """They go to the quarantine, with a warning. The run isn't blocked, and nothing is lost."""
     copy = text("A.md")
-    Path("pages/A/A copy.md").write_text(copy)  # Looks like a file of the tool.
-    Path("pages/mine").mkdir()
-    Path("pages/mine/todo.txt").write_text("Mine")
+    Path("data/A/A copy.md").write_text(copy)  # Looks like a file of the tool.
+    Path("data/mine").mkdir()
+    Path("data/mine/todo.txt").write_text("Mine")
     Path("files/photo.png").write_text("Mine")
-    Path("pages/.DS_Store").touch()
+    Path("data/.DS_Store").touch()
     before = commits()
     assert run(["--dry-run"]) == 0
-    assert "Unknown:  pages/mine/todo.txt" in capsys.readouterr().out
-    assert Path("pages/mine/todo.txt").exists()
+    assert "Unknown:  data/mine/todo.txt" in capsys.readouterr().out
+    assert Path("data/mine/todo.txt").exists()
     assert commits() == before
 
     assert run([]) == 0
-    assert "moved to `quarantine/`" in capsys.readouterr().out
+    assert "moved to `.notion-mirror/quarantine/`" in capsys.readouterr().out
     assert files() == ["A.md", "A/B.md", "A/B/C.md", "D.md"]
-    assert not Path("pages/mine").exists()
-    assert Path("quarantine/pages/A/A copy.md").read_text() == copy
-    assert Path("quarantine/pages/mine/todo.txt").read_text() == "Mine"
-    assert Path("quarantine/files/photo.png").read_text() == "Mine"
+    assert not Path("data/mine").exists()
+    assert Path(".notion-mirror/quarantine/data/A/A copy.md").read_text() == copy
+    assert Path(".notion-mirror/quarantine/data/mine/todo.txt").read_text() == "Mine"
+    assert Path(".notion-mirror/quarantine/files/photo.png").read_text() == "Mine"
     assert "0 deleted, 3 unknown" in commits()[0]
     assert run([]) == 0
     assert len(commits()) == 2
@@ -377,13 +377,15 @@ def test_unknown_files(workspace, capsys):
 def test_new_page_with_the_name_of_an_unknown_file(workspace):
     """The file isn't overwritten. In the quarantine, the second one gets another name."""
     for content in ("First", "Second"):
-        Path("pages/E.md").write_text(content)
+        Path("data/E.md").write_text(content)
         assert run([]) == 0
-    Path("pages/E.md").write_text("Third")
+    Path("data/E.md").write_text("Third")
     workspace.page(5, WORKSPACE, "From Notion", search=True, properties=title("E"))
     assert run([]) == 0
     assert "From Notion" in text("E.md")
-    quarantine = {path.name: path.read_text() for path in Path("quarantine/pages").iterdir()}
+    quarantine = {
+        path.name: path.read_text() for path in Path(".notion-mirror/quarantine/data").iterdir()
+    }
     assert quarantine == {"E.md": "First", "E.{1}.md": "Second", "E.{2}.md": "Third"}
 
 
@@ -436,24 +438,24 @@ def test_dry_run(workspace, capsys, http):
     workspace.page(5, in_page(1), properties=title("E"))
     del workspace.objects[f"/pages/{short_id(3)}"]
     workspace.page(2, in_page(4), "", properties=title("B"))
-    before = {path: path.read_bytes() for path in Path("pages").rglob("*.md")}
+    before = {path: path.read_bytes() for path in Path("data").rglob("*.md")}
     assert run(["--dry-run"]) == 0
     assert capsys.readouterr().out.splitlines()[-20:-14] == [
-        "Added:    pages/A/E.md",
-        "Updated:  pages/A.md",
-        "Updated:  pages/D.md",
-        "Moved:    pages/A/B.md → pages/D/B.md",
-        "Deleted:  pages/A/B/C.md",
+        "Added:    data/A/E.md",
+        "Updated:  data/A.md",
+        "Updated:  data/D.md",
+        "Moved:    data/A/B.md → data/D/B.md",
+        "Deleted:  data/A/B/C.md",
         "Dry run: nothing changed",
     ]
-    assert {path: path.read_bytes() for path in Path("pages").rglob("*.md")} == before
+    assert {path: path.read_bytes() for path in Path("data").rglob("*.md")} == before
     assert len(commits()) == 1
 
 
 def test_render_only_one_page(workspace):
     """Only the page and what's below it."""
     for path in ("A.md", "A/B.md", "A/B/C.md"):
-        Path("pages", path).write_text("---\n_notion:\nchanged")
+        Path("data", path).write_text("---\n_notion:\nchanged")
     assert run(["--render-only", make_id(2)]) == 0
     assert [text(path).endswith("changed") for path in ("A.md", "A/B.md", "A/B/C.md")] == [
         True,
@@ -464,10 +466,10 @@ def test_render_only_one_page(workspace):
 
 def test_render_only_with_old_content(workspace, caplog):
     """An entry that's older than the mirror isn't used, and its files stay."""
-    items = json.loads(Path(".state.json").read_text())
+    items = json.loads(Path(".notion-mirror/state.json").read_text())
     items["items"][short_id(3)]["last_edited_time"] = "2026-12-25T10:00:00Z"
-    Path(".state.json").write_text(json.dumps(items))
-    path = Path(f".raw/{short_id(3)}.json")
+    Path(".notion-mirror/state.json").write_text(json.dumps(items))
+    path = Path(f".notion-mirror/raw/{short_id(3)}.json")
     path.write_text(path.read_text().replace('"Text"', '"Old text"'))
     assert run(["--render-only"]) == 0
     assert "Old text" not in text("A/B/C.md")
@@ -475,7 +477,7 @@ def test_render_only_with_old_content(workspace, caplog):
 
 
 def test_render_only_after_an_interruption(interrupted, caplog):
-    """`.raw/` contains old and new content. Both are rendered, with a warning."""
+    """`.notion-mirror/raw/` contains old and new content. Both are rendered, with a warning."""
     assert run(["--render-only"]) == 0
     assert "New text" in text("D.md")
     assert files() == ["A.md", "A/B.md", "A/B/C.md", "D.md"]
@@ -520,7 +522,7 @@ def test_auto(workspace, capsys, hours, is_due):
 @pytest.mark.parametrize("content", [None, "", "yesterday"])
 def test_auto_without_a_known_time(workspace, content):
     """If the time is unknown, everything is updated."""
-    path = Path(".raw/last-full-update")
+    path = Path(".notion-mirror/raw/last-full-update")
     path.unlink()
     if content is not None:
         path.write_text(content)
@@ -536,7 +538,7 @@ def test_time_of_a_full_update(workspace):
     before = datetime.now(UTC).replace(microsecond=0)
     assert run([]) == 1
     assert before <= load_last_full_update() <= datetime.now(UTC)
-    assert Path(".raw/last-full-update").read_text().endswith("+00:00\n")
+    assert Path(".notion-mirror/raw/last-full-update").read_text().endswith("+00:00\n")
 
 
 @pytest.mark.parametrize("arguments", [[make_id(2)], ["--dry-run"], ["--render-only"]])
@@ -561,10 +563,10 @@ def test_time_after_a_fatal_error(workspace, monkeypatch):
 
 
 def test_missing_state(workspace, capsys):
-    """Without its state, the tool doesn't touch `pages/`."""
-    Path(".state.json").unlink()
+    """Without its state, the tool doesn't touch `data/`."""
+    Path(".notion-mirror/state.json").unlink()
     assert run([]) == 1
-    assert ".state.json" in capsys.readouterr().err
+    assert ".notion-mirror/state.json" in capsys.readouterr().err
     assert "A.md" in files()
 
 

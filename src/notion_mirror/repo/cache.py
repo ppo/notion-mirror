@@ -9,11 +9,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-RAW_DIR = Path(".raw")
+from notion_mirror.settings import TOOL_DIR
+
+RAW_DIR = TOOL_DIR / "raw"
+IGNORE_FILE = RAW_DIR / ".gitignore"
 EMOJIS_FILE = RAW_DIR / "emojis.json"
 LARGE_FILES_FILE = RAW_DIR / "large-files.json"
 LOCK_FILE = RAW_DIR / ".lock"
-# Exists while everything is read. After an interruption, `.raw/` contains old and new content.
+# Exists while everything is read. After an interruption, `raw/` contains old and new content.
 UNFINISHED_FILE = RAW_DIR / ".unfinished"
 LAST_FULL_UPDATE_FILE = RAW_DIR / "last-full-update"
 
@@ -31,7 +34,7 @@ class LockError(Exception):
 @contextmanager
 def lock() -> Iterator[None]:
     """Allow one run at a time in this folder. The system releases the lock if the run crashes."""
-    RAW_DIR.mkdir(exist_ok=True)
+    _create_folder()
     with LOCK_FILE.open("w") as file:
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -61,11 +64,11 @@ def save_last_full_update(start: datetime) -> None:
 
 
 class RawCache:
-    """One JSON file per item: `.raw/<id>.json`."""
+    """One JSON file per item: `raw/<id>.json`."""
 
     def __init__(self) -> None:
-        """Create `.raw/` if it doesn't exist."""
-        RAW_DIR.mkdir(exist_ok=True)
+        """Create `raw/` if it doesn't exist."""
+        _create_folder()
 
     def save(self, entry: dict[str, Any]) -> None:
         """Write an entry, with the format version."""
@@ -110,6 +113,13 @@ class RawCache:
         if not LARGE_FILES_FILE.exists():
             return {}
         return json.loads(LARGE_FILES_FILE.read_text("utf-8"))
+
+
+def _create_folder() -> None:
+    """Create `raw/` if it doesn't exist. Git ignores it, whatever the data repo says."""
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    if not IGNORE_FILE.exists():
+        IGNORE_FILE.write_text("*\n", "utf-8")
 
 
 def _entry_path(item_id: str) -> Path:

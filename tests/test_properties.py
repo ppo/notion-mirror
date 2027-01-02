@@ -14,7 +14,7 @@ HOSTED = f"https://prod-files-secure.s3.us-west-2.amazonaws.com/{make_id(9)}/a.p
 def links() -> Links:
     """Links in an empty mirror, with one file."""
     mirror = Mirror([], Naming(load_settings()["naming"]), {short_id(9): "a.{9}.png"})
-    return Links(mirror, "pages/Tasks/Row.md")
+    return Links(mirror, "data/Tasks/Row.md")
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,7 @@ def links() -> Links:
                 {"type": "file", "file": {"url": f"{HOSTED}?s=1"}},
                 {"type": "external", "external": {"url": "https://a.b/c.png"}},
             ],
-            ["../../files/a.{9}.png", "https://a.b/c.png"],
+            ["/files/a.{9}.png", "https://a.b/c.png"],
         ),
         ("unique_id", {"prefix": "ROW", "number": 1}, "ROW-1"),
         ("unique_id", {"prefix": None, "number": 1}, "1"),
@@ -94,10 +94,10 @@ def test_unknown_type(links, caplog):
         (None, None),
         ({"type": "emoji", "emoji": "🙂"}, "🙂"),
         ({"type": "external", "external": {"url": "https://a.b/c.png"}}, "https://a.b/c.png"),
-        ({"type": "file", "file": {"url": f"{HOSTED}?s=1"}}, "../../files/a.{9}.png"),
+        ({"type": "file", "file": {"url": f"{HOSTED}?s=1"}}, "/files/a.{9}.png"),
         (
             {"type": "custom_emoji", "custom_emoji": {"name": "a", "url": HOSTED}},
-            "../../files/a.{9}.png",
+            "/files/a.{9}.png",
         ),
         ({"type": "icon", "icon": {"name": "pizza", "color": "blue"}}, "pizza (blue)"),
     ],

@@ -14,7 +14,7 @@ from notion_mirror.settings import (
 
 def write_settings(text: str) -> None:
     """Create the `settings.yaml` of the data repo."""
-    Path("settings.yaml").write_text(text, "utf-8")
+    Path(".notion-mirror/settings.yaml").write_text(text, "utf-8")
 
 
 def test_defaults():

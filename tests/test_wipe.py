@@ -19,7 +19,7 @@ HOSTED = "https://prod-files-secure.s3.us-west-2.amazonaws.com"
 def mirror(notion, http):
     """A mirror with two pages and a file."""
     Path(".env").write_text("NOTION_TOKEN=secret\n")
-    Path("settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
+    Path(".notion-mirror/settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
     http.get(url__startswith=HOSTED).respond(content=b"png")
     image = f"![]({HOSTED}/{make_id(50)}/{make_id(51)}/a.png)"
     notion.page(1, WORKSPACE, f'<page url="{url(2)}">Two</page>', search=True)
@@ -52,23 +52,26 @@ def test_wipe(answers):
     """The mirror is empty and committed. Everything else stays."""
     answers.append("y")
     assert run(["wipe"]) == 0
-    assert files("pages", "files", ".raw") == [".raw/.lock"]
-    assert not Path(".state.json").exists()
-    assert not Path("emojis.tsv").exists()
-    assert Path("settings.yaml").exists()
+    assert files("data", "files", ".notion-mirror/raw") == [
+        ".notion-mirror/raw/.gitignore",
+        ".notion-mirror/raw/.lock",
+    ]
+    assert not Path(".notion-mirror/state.json").exists()
+    assert not Path("data/_emojis.tsv").exists()
+    assert Path(".notion-mirror/settings.yaml").exists()
     assert Path(".env").exists()
     assert git("log", "-1", "--format=%s") == ["Notion Mirror 0.1.0: wiped"]
-    assert git("ls-files") == ["files/.gitkeep", "pages/.gitkeep"]
-    assert git("status", "--short", "--", "pages", "files") == []
+    assert git("ls-files") == ["data/.gitkeep", "files/.gitkeep"]
+    assert git("status", "--short", "--", "data", "files") == []
 
 
 def test_next_run_exports_everything(answers):
     """After a wipe, a run gives the same files as before."""
-    before = {path: Path(path).read_bytes() for path in files("pages", "files")}
+    before = {path: Path(path).read_bytes() for path in files("data", "files")}
     answers.append("yes")
     run(["wipe"])
     assert run([]) == 0
-    assert {path: Path(path).read_bytes() for path in files("pages", "files")} == before
+    assert {path: Path(path).read_bytes() for path in files("data", "files")} == before
 
 
 def test_twice(answers):
@@ -82,11 +85,11 @@ def test_twice(answers):
 @pytest.mark.parametrize("answer", ["", "n", "sure"])
 def test_no(answers, answer, capsys):
     """Without a clear yes, nothing changes."""
-    before = files("pages", "files", ".raw")
+    before = files("data", "files", ".notion-mirror/raw")
     answers.append(answer)
     assert run(["wipe"]) == 1
     assert "nothing changed" in capsys.readouterr().err
-    assert files("pages", "files", ".raw") == before
+    assert files("data", "files", ".notion-mirror/raw") == before
 
 
 def test_nobody_answers(monkeypatch):
@@ -98,26 +101,26 @@ def test_nobody_answers(monkeypatch):
 
     monkeypatch.setattr("builtins.input", fail)
     assert run(["wipe"]) == 1
-    assert Path("pages/Page 1.md").exists()
+    assert Path("data/Page 1.md").exists()
 
 
 def test_unknown_files_are_kept(answers, capsys):
-    """Files that aren't from Notion go to `quarantine/`."""
-    Path("pages/todo.md").write_text("mine")
+    """Files that aren't from Notion go to the quarantine."""
+    Path("data/todo.md").write_text("mine")
     answers.append("y")
     assert run(["wipe"]) == 0
-    assert Path("quarantine/pages/todo.md").read_text() == "mine"
-    assert "- pages/todo.md" in capsys.readouterr().out
+    assert Path(".notion-mirror/quarantine/data/todo.md").read_text() == "mine"
+    assert "- data/todo.md" in capsys.readouterr().out
     assert git("log", "-1", "--format=%s") == ["Notion Mirror 0.1.0: wiped, 1 unknown"]
 
 
 def test_state_is_missing(answers, capsys):
     """Without the state, the tool can't know which files are its own."""
-    Path(".state.json").unlink()
+    Path(".notion-mirror/state.json").unlink()
     answers.append("y")
     assert run(["wipe"]) == 1
     assert "is missing" in capsys.readouterr().err
-    assert Path("pages/Page 1.md").exists()
+    assert Path("data/Page 1.md").exists()
 
 
 def test_during_a_run(answers, capsys):
@@ -126,7 +129,7 @@ def test_during_a_run(answers, capsys):
     with lock():
         assert run(["wipe"]) == 1
     assert "already running" in capsys.readouterr().err
-    assert Path("pages/Page 1.md").exists()
+    assert Path("data/Page 1.md").exists()
 
 
 @pytest.fixture
@@ -149,7 +152,7 @@ def test_start_on_github(answers, calls, capsys):
     arguments = "workflow run notion-mirror.yaml --repo ppo/notion --raw-field=command=wipe"
     assert calls == [tuple(arguments.split())]
     assert "ppo/notion on GitHub" in capsys.readouterr().out
-    assert Path("pages/Page 1.md").exists()
+    assert Path("data/Page 1.md").exists()
 
 
 def test_run_on_github(answers, calls, monkeypatch, tmp_path_factory):
@@ -160,6 +163,6 @@ def test_run_on_github(answers, calls, monkeypatch, tmp_path_factory):
     monkeypatch.setenv("GITHUB_OUTPUT", str(folder / "outputs"))
     monkeypatch.setenv(FORM_VARIABLE, json.dumps({"command": "wipe", "dry-run": False}))
     assert run([]) == 0
-    assert files("pages", "files") == []
+    assert files("data", "files") == []
     assert (folder / "summary.md").read_text() == "## Mirror Deleted\n"
     assert (folder / "outputs").read_text() == "status=complete\n"

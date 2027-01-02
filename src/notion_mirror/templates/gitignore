@@ -1,5 +1,4 @@
 .env
-.raw/
 .venv/
 
 # The schedule file of a machine, until it's moved to its place

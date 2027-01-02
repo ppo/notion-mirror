@@ -1,4 +1,4 @@
-═══ pages/Manual.md ═══
+═══ data/Manual.md ═══
 ---
 _notion:
   id: 00000052000040008000000000000052
@@ -52,27 +52,27 @@ Do this, then run the tool again and check `files/`.
 
 - [ ] Replace this image by `kitchen-sink/files/replacement/image.png`. The old file must be gone.
 
-![](<../files/to-replace.{00000066000040008000000000000066}.png>)
+![](</files/to-replace.{00000066000040008000000000000066}.png>)
 
 
 ### Deleted Image
 
 - [ ] Delete this image. Its file must be gone.
 
-![](<../files/to-delete.{00000067000040008000000000000067}.png>)
+![](</files/to-delete.{00000067000040008000000000000067}.png>)
 
 
 ### Replaced Image That Other Pages Use
 
 - [ ] Replace this image by `kitchen-sink/files/replacement/image.png`, which has the same name. The old file must stay.
 
-![](<../files/image.{0000001f00004000800000000000001f}.png>)
+![](</files/image.{0000001f00004000800000000000001f}.png>)
 
-═══ pages/Manual/Manual Database.tsv ═══
+═══ data/Manual/Manual Database.tsv ═══
 Name	_file	_id	_created	_updated
 Row	Manual Database/Row.md	00000038000040008000000000000038	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
 
-═══ pages/Manual/Manual Database.yaml ═══
+═══ data/Manual/Manual Database.yaml ═══
 _notion:
   id: 00000004000040008000000000000004
   data_source_id: 00000002000040008000000000000002
@@ -87,7 +87,7 @@ schema:
 - name: Button
   type: button
 
-═══ pages/Manual/Manual Database/Manual Template.md ═══
+═══ data/Manual/Manual Database/Manual Template.md ═══
 ---
 _notion:
   id: 00000001000040008000000000000001
@@ -104,7 +104,7 @@ Name: Manual Template
 
 Created manually.
 
-═══ pages/Manual/Manual Database/Row.md ═══
+═══ data/Manual/Manual Database/Row.md ═══
 ---
 _notion:
   id: 00000038000040008000000000000038
@@ -118,7 +118,7 @@ Name: Row
 
 ---
 
-═══ pages/Shared.md ═══
+═══ data/Shared.md ═══
 ---
 _notion:
   id: 00000007000040008000000000000007
@@ -146,7 +146,7 @@ Test page of notion-mirror, created by a script. Changes made by hand are lost w
 
 [Nested Pages](<Shared/Nested Pages.md>)
 
-═══ pages/Shared/Blocks.md ═══
+═══ data/Shared/Blocks.md ═══
 ---
 _notion:
   id: 00000047000040008000000000000047
@@ -235,13 +235,13 @@ Embed with a caption
 
 Two uploaded images with the same name, and a PDF:
 
-![](<../../files/image.{0000001f00004000800000000000001f}.png>)
+![](</files/image.{0000001f00004000800000000000001f}.png>)
 
-![](<../../files/image.{00000042000040008000000000000042}.png>)
+![](</files/image.{00000042000040008000000000000042}.png>)
 
-[document.pdf](<../../files/document.{00000023000040008000000000000023}.pdf>)
+[document.pdf](</files/document.{00000023000040008000000000000023}.pdf>)
 
-═══ pages/Shared/Databases.md ═══
+═══ data/Shared/Databases.md ═══
 ---
 _notion:
   id: 00000006000040008000000000000006
@@ -261,16 +261,16 @@ title: Databases
 
 [Property Types](<Databases/Property Types.tsv>)
 
-═══ pages/Shared/Databases/Property Types.tsv ═══
+═══ data/Shared/Databases/Property Types.tsv ═══
 _icon	Name	Place	Checkbox	Last Edited By	URL	Select	Email	Created By	Number	Created Time	Multi-Select	Phone	Text	Date	Status	Relation	Unique ID	Files	People	Formula	Last Edited Time	_file	_id	_created	_updated
-🙂	All Values	Name of a place (50.8466, 4.3528)	true	["Test Connection"]	https://example.com/	Option 1	name@example.com	["Test Connection"]	12.5	2026-12-25T23:01:00Z	["Option 1", "Option 2"]	+32 2 555 01 23	First line\nSecond line with a tab:\t, a backslash: \\ and "quotes"	2026-05-01T14:30:00+02:00	In progress	["Relations/1 Reference.md"]	ROW-1	["../../../files/image.{0000001f00004000800000000000001f}.png", "https://placehold.co/600x400.png"]		25	2026-12-25T23:01:00Z	Property Types/All Values.md	00000010000040008000000000000010	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+🙂	All Values	Name of a place (50.8466, 4.3528)	true	["Test Connection"]	https://example.com/	Option 1	name@example.com	["Test Connection"]	12.5	2026-12-25T23:01:00Z	["Option 1", "Option 2"]	+32 2 555 01 23	First line\nSecond line with a tab:\t, a backslash: \\ and "quotes"	2026-05-01T14:30:00+02:00	In progress	["Relations/1 Reference.md"]	ROW-1	["/files/image.{0000001f00004000800000000000001f}.png", "https://placehold.co/600x400.png"]		25	2026-12-25T23:01:00Z	Property Types/All Values.md	00000010000040008000000000000010	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
 	Reference Target 26		false	["Test Connection"]				["Test Connection"]	1	2026-12-25T23:01:00Z					Not started	["Relations/26 References.md"]	ROW-29			2	2026-12-25T23:01:00Z	Property Types/Reference Target 26.md	0000001a00004000800000000000001a	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
 	Reference Target 2		false	["Test Connection"]				["Test Connection"]	1	2026-12-25T23:01:00Z					Not started	["Relations/26 References.md"]	ROW-5			2	2026-12-25T23:01:00Z	Property Types/Reference Target 2.md	00000019000040008000000000000019	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
 	Reference Target 1		false	["Test Connection"]				["Test Connection"]	1	2026-12-25T23:01:00Z					Not started	["Relations/26 References.md"]	ROW-4			2	2026-12-25T23:01:00Z	Property Types/Reference Target 1.md	00000018000040008000000000000018	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
-../../../files/image.{0000001f00004000800000000000001f}.png	Other Values		false	["Test Connection"]		Option 2		["Test Connection"]	0	2026-12-25T23:01:00Z	["Option 1"]			2026-05-01, 2026-05-15	Done		ROW-2	["../../../files/document.{00000023000040008000000000000023}.pdf"]		0	2026-12-25T23:01:00Z	Property Types/Other Values.md	0000001d00004000800000000000001d	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
+/files/image.{0000001f00004000800000000000001f}.png	Other Values		false	["Test Connection"]		Option 2		["Test Connection"]	0	2026-12-25T23:01:00Z	["Option 1"]			2026-05-01, 2026-05-15	Done		ROW-2	["/files/document.{00000023000040008000000000000023}.pdf"]		0	2026-12-25T23:01:00Z	Property Types/Other Values.md	0000001d00004000800000000000001d	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
 	No Values		false	["Test Connection"]				["Test Connection"]		2026-12-25T23:01:00Z					Not started		ROW-3			0	2026-12-25T23:01:00Z	Property Types/No Values.md	00000025000040008000000000000025	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
 
-═══ pages/Shared/Databases/Property Types.yaml ═══
+═══ data/Shared/Databases/Property Types.yaml ═══
 _notion:
   id: 0000000a00004000800000000000000a
   data_source_id: 0000000b00004000800000000000000b
@@ -336,7 +336,7 @@ schema:
 - name: Last Edited Time
   type: last_edited_time
 
-═══ pages/Shared/Databases/Property Types/All Values.md ═══
+═══ data/Shared/Databases/Property Types/All Values.md ═══
 ---
 _notion:
   id: 00000010000040008000000000000010
@@ -371,7 +371,7 @@ Relation:
 - ../Relations/1 Reference.md
 Unique ID: ROW-1
 Files:
-- ../../../../files/image.{0000001f00004000800000000000001f}.png
+- /files/image.{0000001f00004000800000000000001f}.png
 - https://placehold.co/600x400.png
 People: []
 Formula: 25
@@ -386,7 +386,7 @@ Content of a row, with a [link to the page that contains the database](<../../Da
 
 [Sub-Page of a Row](<All Values/Sub-Page of a Row.md>)
 
-═══ pages/Shared/Databases/Property Types/All Values/Sub-Page of a Row.md ═══
+═══ data/Shared/Databases/Property Types/All Values/Sub-Page of a Row.md ═══
 ---
 _notion:
   id: 00000028000040008000000000000028
@@ -400,7 +400,7 @@ title: Sub-Page of a Row
 
 ---
 
-═══ pages/Shared/Databases/Property Types/No Values.md ═══
+═══ data/Shared/Databases/Property Types/No Values.md ═══
 ---
 _notion:
   id: 00000025000040008000000000000025
@@ -436,14 +436,14 @@ Last Edited Time: '2026-12-25T23:01:00Z'
 
 ---
 
-═══ pages/Shared/Databases/Property Types/Other Values.md ═══
+═══ data/Shared/Databases/Property Types/Other Values.md ═══
 ---
 _notion:
   id: 0000001d00004000800000000000001d
   url: https://app.notion.com/p/Other-Values-0000001d00004000800000000000001d
   created: '2026-12-25T23:01:00Z'
   updated: '2026-12-25T23:01:00Z'
-  icon: ../../../../files/image.{0000001f00004000800000000000001f}.png
+  icon: /files/image.{0000001f00004000800000000000001f}.png
 Name: Other Values
 Place: null
 Checkbox: false
@@ -467,7 +467,7 @@ Status: Done
 Relation: []
 Unique ID: ROW-2
 Files:
-- ../../../../files/document.{00000023000040008000000000000023}.pdf
+- /files/document.{00000023000040008000000000000023}.pdf
 People: []
 Formula: 0
 Last Edited Time: '2026-12-25T23:01:00Z'
@@ -479,7 +479,7 @@ Last Edited Time: '2026-12-25T23:01:00Z'
 
 Mention of another row: [All Values](<All Values.md>)
 
-═══ pages/Shared/Databases/Property Types/Reference Target 1.md ═══
+═══ data/Shared/Databases/Property Types/Reference Target 1.md ═══
 ---
 _notion:
   id: 00000018000040008000000000000018
@@ -516,7 +516,7 @@ Last Edited Time: '2026-12-25T23:01:00Z'
 
 ---
 
-═══ pages/Shared/Databases/Property Types/Reference Target 2.md ═══
+═══ data/Shared/Databases/Property Types/Reference Target 2.md ═══
 ---
 _notion:
   id: 00000019000040008000000000000019
@@ -553,7 +553,7 @@ Last Edited Time: '2026-12-25T23:01:00Z'
 
 ---
 
-═══ pages/Shared/Databases/Property Types/Reference Target 26.md ═══
+═══ data/Shared/Databases/Property Types/Reference Target 26.md ═══
 ---
 _notion:
   id: 0000001a00004000800000000000001a
@@ -590,13 +590,13 @@ Last Edited Time: '2026-12-25T23:01:00Z'
 
 ---
 
-═══ pages/Shared/Databases/Relations.tsv ═══
+═══ data/Shared/Databases/Relations.tsv ═══
 Name	Relation	Rollup	_file	_id	_created	_updated
 1 Reference	["Property Types/All Values.md"]	12.5	Relations/1 Reference.md	0000000f00004000800000000000000f	2026-12-25T23:02:00Z	2026-12-25T23:02:00Z
 26 References	["Property Types/Reference Target 1.md", "Property Types/Reference Target 2.md", "Property Types/Reference Target 26.md", "https://www.notion.so/0000001b00004000800000000000001b"]	26	Relations/26 References.md	00000015000040008000000000000015	2026-12-25T23:01:00Z	2026-12-25T23:01:00Z
 No Reference		0	Relations/No Reference.md	00000016000040008000000000000016	2026-12-25T23:02:00Z	2026-12-25T23:02:00Z
 
-═══ pages/Shared/Databases/Relations.yaml ═══
+═══ data/Shared/Databases/Relations.yaml ═══
 _notion:
   id: 0000000c00004000800000000000000c
   data_source_id: 0000000d00004000800000000000000d
@@ -618,7 +618,7 @@ schema:
     property: Number
     function: sum
 
-═══ pages/Shared/Databases/Relations/1 Reference.md ═══
+═══ data/Shared/Databases/Relations/1 Reference.md ═══
 ---
 _notion:
   id: 0000000f00004000800000000000000f
@@ -635,7 +635,7 @@ Rollup: 12.5
 
 ---
 
-═══ pages/Shared/Databases/Relations/26 References.md ═══
+═══ data/Shared/Databases/Relations/26 References.md ═══
 ---
 _notion:
   id: 00000015000040008000000000000015
@@ -655,7 +655,7 @@ Rollup: 26
 
 ---
 
-═══ pages/Shared/Databases/Relations/No Reference.md ═══
+═══ data/Shared/Databases/Relations/No Reference.md ═══
 ---
 _notion:
   id: 00000016000040008000000000000016
@@ -671,15 +671,15 @@ Rollup: 0
 
 ---
 
-═══ pages/Shared/Lists.md ═══
+═══ data/Shared/Lists.md ═══
 ---
 _notion:
   id: 00000041000040008000000000000041
   url: https://app.notion.com/p/Lists-00000041000040008000000000000041
   created: '2026-12-25T23:02:00Z'
   updated: '2026-12-25T23:02:00Z'
-  icon: ../../files/image.{0000001f00004000800000000000001f}.png
-  cover: ../../files/image.{00000042000040008000000000000042}.png
+  icon: /files/image.{0000001f00004000800000000000001f}.png
+  cover: /files/image.{00000042000040008000000000000042}.png
 title: Lists
 ---
 
@@ -770,7 +770,7 @@ Paragraph in a toggle heading
 
 ### <span color="brown">Brown toggle heading 3</span>
 
-═══ pages/Shared/Nested Pages.md ═══
+═══ data/Shared/Nested Pages.md ═══
 ---
 _notion:
   id: 00000033000040008000000000000033
@@ -797,7 +797,7 @@ Column without a page, with a [link to a page](<Blocks.md>)
 
   [Page in a Toggle](<Nested Pages/Page in a Toggle.md>)
 
-═══ pages/Shared/Nested Pages/Page in a Column.md ═══
+═══ data/Shared/Nested Pages/Page in a Column.md ═══
 ---
 _notion:
   id: 00000032000040008000000000000032
@@ -811,7 +811,7 @@ title: Page in a Column
 
 ---
 
-═══ pages/Shared/Nested Pages/Page in a Toggle.md ═══
+═══ data/Shared/Nested Pages/Page in a Toggle.md ═══
 ---
 _notion:
   id: 00000048000040008000000000000048
@@ -825,7 +825,7 @@ title: Page in a Toggle
 
 ---
 
-═══ pages/Shared/Text.md ═══
+═══ data/Shared/Text.md ═══
 ---
 _notion:
   id: 00000044000040008000000000000044
@@ -950,7 +950,7 @@ First line<br />Second line
 </tr>
 </table>
 
-═══ pages/Shared/Titles.md ═══
+═══ data/Shared/Titles.md ═══
 ---
 _notion:
   id: 0000002b00004000800000000000002b
@@ -980,7 +980,7 @@ title: Titles
 
 [Untitled](<Titles/Untitled.md>)
 
-═══ pages/Shared/Titles/File Extension_md.md ═══
+═══ data/Shared/Titles/File Extension_md.md ═══
 ---
 _notion:
   id: 0000003b00004000800000000000003b
@@ -994,7 +994,7 @@ title: File Extension.md
 
 ---
 
-═══ pages/Shared/Titles/Reserved Characters - - “Tag”.md ═══
+═══ data/Shared/Titles/Reserved Characters - - “Tag”.md ═══
 ---
 _notion:
   id: 0000003f00004000800000000000003f
@@ -1008,7 +1008,7 @@ title: 'Reserved Characters / : ? # <Tag>'
 
 ---
 
-═══ pages/Shared/Titles/Same Title.{1}.md ═══
+═══ data/Shared/Titles/Same Title.{1}.md ═══
 ---
 _notion:
   id: 0000003d00004000800000000000003d
@@ -1022,7 +1022,7 @@ title: Same Title
 
 ---
 
-═══ pages/Shared/Titles/Same Title.{2}.md ═══
+═══ data/Shared/Titles/Same Title.{2}.md ═══
 ---
 _notion:
   id: 00000057000040008000000000000057
@@ -1036,7 +1036,7 @@ title: Same Title
 
 ---
 
-═══ pages/Shared/Titles/Title of more than one hundred characters, which is the maximum length of a file name in the default.md ═══
+═══ data/Shared/Titles/Title of more than one hundred characters, which is the maximum length of a file name in the default.md ═══
 ---
 _notion:
   id: 00000061000040008000000000000061
@@ -1050,7 +1050,7 @@ title: Title of more than one hundred characters, which is the maximum length of
 
 ---
 
-═══ pages/Shared/Titles/Untitled.md ═══
+═══ data/Shared/Titles/Untitled.md ═══
 ---
 _notion:
   id: 00000049000040008000000000000049
@@ -1064,7 +1064,7 @@ title: null
 
 ---
 
-═══ pages/Shared/Titles/same title.md ═══
+═══ data/Shared/Titles/same title.md ═══
 ---
 _notion:
   id: 00000036000040008000000000000036
@@ -1078,7 +1078,7 @@ title: same title
 
 ---
 
-═══ pages/Shared/Titles/“Curly” and "Straight" Quotes - Dash - Emojis 🙂 👨‍👩‍👧.md ═══
+═══ data/Shared/Titles/“Curly” and "Straight" Quotes - Dash - Emojis 🙂 👨‍👩‍👧.md ═══
 ---
 _notion:
   id: 0000002a00004000800000000000002a
@@ -1092,7 +1092,7 @@ title: “Curly” and "Straight" Quotes – Dash - Emojis 🙂 👨‍👩‍�
 
 ---
 
-═══ emojis.tsv ═══
+═══ data/_emojis.tsv ═══
 name	file	id
-brand-linkedin	files/linkedin.{0000006b00004000800000000000006b}.svg	0000006a00004000800000000000006a
-brand-reddit	files/reddit.{0000006d00004000800000000000006d}.svg	0000006c00004000800000000000006c
+brand-linkedin	/files/linkedin.{0000006b00004000800000000000006b}.svg	0000006a00004000800000000000006a
+brand-reddit	/files/reddit.{0000006d00004000800000000000006d}.svg	0000006c00004000800000000000006c

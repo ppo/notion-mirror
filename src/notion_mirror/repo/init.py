@@ -3,6 +3,7 @@
 import getpass
 import shutil
 import subprocess
+import tomllib
 from importlib.resources import files
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from notion_mirror.notion.client import NotionClient
 from notion_mirror.notion.fetch import title_of
 from notion_mirror.notion.tree import shared_tops
 from notion_mirror.prompt import confirm
-from notion_mirror.render.links import PAGES_DIR, UNTITLED
+from notion_mirror.render.links import DATA_DIR, UNTITLED
 from notion_mirror.repo import git
 from notion_mirror.repo.files import FILES_DIR
 from notion_mirror.repo.state import STATE_FILE, tool_version
@@ -28,6 +29,8 @@ from notion_mirror.settings import (
 
 PYPROJECT = Path("pyproject.toml")
 UV_LOCK = Path("uv.lock")
+CLAUDE_MD = Path("CLAUDE.md")
+PACKAGE = "notion-mirror"
 GITHUB, LOCAL = RUNNERS = ("github", "local")
 
 
@@ -39,6 +42,7 @@ def init(runner: str | None = None, with_schedule: bool = False) -> None:
     """Create a data repo in the current folder, or complete it. Never overwrite a file."""
     runner = _choose_runner(runner)
     _check_programs(runner)
+    _check_project()
     if runner == GITHUB:
         place = _init_for_github()
         hints = [
@@ -74,7 +78,12 @@ def _is_data_repo() -> bool:
     """Say if this folder has a mirror, or a project with the tool."""
     if STATE_FILE.exists():
         return True
-    return PYPROJECT.exists() and "notion-mirror" in PYPROJECT.read_text("utf-8")
+    return _has_tool()
+
+
+def _has_tool() -> bool:
+    """Say if this folder is a Python project with the tool."""
+    return PYPROJECT.exists() and PACKAGE in PYPROJECT.read_text("utf-8")
 
 
 def _init_for_github() -> str:
@@ -131,8 +140,9 @@ def _create_data_repo(runner_files: dict[Path, str]) -> None:
     """Create the Git repo and the files that don't exist yet, install the tool, and commit."""
     git.create()
     paths = _create_files(runner_files)
+    changed = [] if _has_tool() else _add_tool()
     _run_uv("sync", "--quiet")
-    git.commit_new(f"Set up Notion Mirror {tool_version()}", paths)
+    git.commit_new(f"Set up Notion Mirror {tool_version()}", paths, changed)
 
 
 def _check_programs(runner: str) -> None:
@@ -142,6 +152,19 @@ def _check_programs(runner: str) -> None:
             raise InitError(f"`{program}` is missing. To install it: {url}")
     if runner == GITHUB:
         github.run_gh("auth", "status")
+
+
+def _check_project() -> None:
+    """Refuse to add the tool to a project with uncommitted changes: they would be committed too."""
+    if not PYPROJECT.exists():
+        return
+    committed = git.committed_text(str(PYPROJECT))
+    is_added = committed is not None and PACKAGE not in committed
+    if (is_added or not _has_tool()) and not git.is_clean(str(PYPROJECT), str(UV_LOCK)):
+        raise InitError(
+            f"commit your changes in `{PYPROJECT}` and `{UV_LOCK}` first. `init` adds Notion"
+            " Mirror to them and commits the result."
+        )
 
 
 def _ask_token() -> str:
@@ -174,10 +197,11 @@ def _ask_token() -> str:
 
 def _create_files(runner_files: dict[Path, str]) -> list[str]:
     """Create the files that don't exist yet. Return the paths of all files of the setup."""
-    templates = files("notion_mirror").joinpath("templates")
+    explanation = _template("explanation-for-ai.md")
     targets = {
-        Path(".gitignore"): templates.joinpath("gitignore").read_text("utf-8"),
-        PYPROJECT: templates.joinpath(PYPROJECT.name).read_text("utf-8"),
+        Path(".gitignore"): _template("gitignore"),
+        PYPROJECT: _template(PYPROJECT.name),
+        CLAUDE_MD: explanation,
         **runner_files,
     }
     for path, text in targets.items():
@@ -185,9 +209,28 @@ def _create_files(runner_files: dict[Path, str]) -> list[str]:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, "utf-8")
             print(f"Created `{path}`")
+    if (text := CLAUDE_MD.read_text("utf-8")) != explanation:
+        del targets[CLAUDE_MD]  # It's a file of the user.
+        if f"/{FILES_DIR}/" not in text:
+            print(
+                f"⚠️ Add this to `{CLAUDE_MD}`, so that AI understands the mirror:\n\n{explanation}"
+            )
     create_folders()
-    keep = [Path(folder, git.GITKEEP) for folder in (PAGES_DIR, FILES_DIR)]
+    keep = [Path(folder, git.GITKEEP) for folder in (DATA_DIR, FILES_DIR)]
     return [path.as_posix() for path in (*targets, UV_LOCK, *keep)]
+
+
+def _add_tool() -> list[str]:
+    """Add the tool to the Python project that exists already. Return the changed files."""
+    source = tomllib.loads(_template(PYPROJECT.name))["tool"]["uv"]["sources"][PACKAGE]["git"]
+    _run_uv("add", "--quiet", f"{PACKAGE} @ git+{source}")
+    print(f"Added Notion Mirror to `{PYPROJECT}`")
+    return [str(PYPROJECT), str(UV_LOCK)]
+
+
+def _template(name: str) -> str:
+    """Return the text of a template."""
+    return files("notion_mirror").joinpath("templates", name).read_text("utf-8")
 
 
 def _create_github_repo() -> str | None:

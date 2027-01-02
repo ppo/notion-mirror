@@ -22,7 +22,7 @@ def mirror(notion, monkeypatch):
     """A mirror with a page and a sub-page, seen from a machine in UTC."""
     monkeypatch.setenv("TZ", "UTC")
     monkeypatch.setenv("NOTION_TOKEN", "secret")
-    Path("settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
+    Path(".notion-mirror/settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
     notion.page(1, WORKSPACE, f'<page url="{url(2)}">Two</page>', search=True)
     notion.page(2, in_page(1))
 
@@ -159,7 +159,7 @@ def test_invalid_workflow(on_github, text):
 def test_status(capsys):
     """The overview of a data repo that a machine updates."""
     run([])
-    Path("settings.yaml").write_text(
+    Path(".notion-mirror/settings.yaml").write_text(
         f"deletion:\n  max_items: 20\nnaming:\n  replacements:\nexclude:\n  - {short_id(9)}\n"
     )
     capsys.readouterr()
@@ -181,7 +181,7 @@ def test_status(capsys):
         "  Setting:        naming.replacements = list of 0 (default: list of 4)\n"
         "\n"
         "Mirrored\n"
-        "  pages/Page 1.md\n"
+        "  data/Page 1.md\n"
         "\n"
         "Excluded\n"
         f"  {short_id(9)}\n"

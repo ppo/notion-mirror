@@ -24,7 +24,7 @@ from notion_mirror.repo.state import load_state
 from notion_mirror.settings import SettingsError, load_token
 
 SANDBOX = FOLDER.parent / ".sandbox"
-SHARED = "pages/Shared"
+SHARED = "data/Shared"
 DATABASES = f"{SHARED}/Databases"
 
 LOCAL_LINK = re.compile(r"\]\(<(?!https?:)([^>]+)>\)")
@@ -38,7 +38,7 @@ class Changes:
     """The changes, one method per step.
 
     Each one changes the content in Notion, then yields once for the run of the tool, and checks
-    the result. Before and after the run, `self.paths` contains the paths in `pages/`.
+    the result. Before and after the run, `self.paths` contains the paths in `data/`.
     """
 
     def __init__(self, client: WritingClient, root_id: str) -> None:
@@ -177,7 +177,7 @@ class Changes:
     # Checks
 
     def _expect_paths(self, expected: set[str]) -> None:
-        """Check the paths of all files in `pages/`."""
+        """Check the paths of all files in `data/`."""
         lines = [f"missing: {path}" for path in sorted(expected - self.paths)]
         lines += [f"not expected: {path}" for path in sorted(self.paths - expected)]
         if lines:
@@ -257,17 +257,17 @@ def _git(*arguments: str) -> str:
 
 
 def _run_tool() -> set[str]:
-    """Run the tool, and check what must always be true. Return the paths in `pages/`."""
+    """Run the tool, and check what must always be true. Return the paths in `data/`."""
     if run([]) != 0:
         raise CheckError("the tool ended with an error")
     paths = {
         Path(folder, name).as_posix()
-        for folder, _, names in os.walk("pages")
+        for folder, _, names in os.walk("data")
         for name in names
         if not name.startswith(".")
     }
     # With the exact case, which macOS ignores.
-    committed = _git("ls-tree", "-r", "-z", "--name-only", "HEAD", "pages").split("\0")
+    committed = _git("ls-tree", "-r", "-z", "--name-only", "HEAD", "data").split("\0")
     if difference := paths ^ {path for path in committed if path and ".gitkeep" not in path}:
         raise CheckError(f"not the same in Git and on the disk: {sorted(difference)}")
     files = {f"files/{name}" for name in os.listdir("files")}
@@ -275,6 +275,7 @@ def _run_tool() -> set[str]:
         if path.endswith(".md"):
             for link in LOCAL_LINK.findall(Path(path).read_text("utf-8")):
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(path), link))
+                target = target.removeprefix("/")  # `/files/…` starts from the root of the repo.
                 if target not in paths | files:
                     raise CheckError(f"broken link in {path}: {link}")
     return paths

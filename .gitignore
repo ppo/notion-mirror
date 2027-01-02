@@ -12,11 +12,9 @@ __pycache__/
 dist/
 
 # Exported content, if the tool runs here by mistake
-.raw/
+/.notion-mirror/
+/data/
 /files/
-/pages/
-/.state.json
-/emojis.tsv
 
 # Development data repos (see docs/testing.md – Development Runs)
 .sandbox/

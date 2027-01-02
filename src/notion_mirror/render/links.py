@@ -14,7 +14,9 @@ from notion_mirror.render.naming import Naming, unique_names
 from notion_mirror.repo.files import FILES_DIR, file_identity, is_hosted_by_notion
 from notion_mirror.repo.state import StateItem
 
-PAGES_DIR = "pages"
+DATA_DIR = "data"
+# Custom emojis. The name is reserved, so that no item can have the same.
+EMOJIS_TSV = f"{DATA_DIR}/_emojis.tsv"
 UNTITLED = "Untitled"
 
 _NOTION_HOST = re.compile(r"(.+\.)?notion\.(so|site|com)")
@@ -25,7 +27,7 @@ _SPECIAL = re.compile(r"[\\\[\]<*`]|(?<!\w)_|_(?!\w)")
 class Item:
     """An item of the mirror."""
 
-    entry: dict[str, Any]  # From `.raw/`.
+    entry: dict[str, Any]  # From `raw/`.
     title: str  # Exactly as in Notion.
     path: str  # Without extension. The items below it are in the folder with this name.
 
@@ -111,7 +113,7 @@ class Mirror:
 
 
 class Links:
-    """The links in one file: their destinations are relative to it."""
+    """The links in one file: relative to it, except those to `files/`."""
 
     def __init__(self, mirror: Mirror, source: str, page_url: str | None = None) -> None:
         """Prepare the links in the file with this path, for the content of a page in Notion."""
@@ -135,7 +137,9 @@ class Links:
         return link(escape_text(item.title) or UNTITLED, self.path(item.file)) if item else None
 
     def file(self, url: str) -> str:
-        """Return the relative path of a file hosted by Notion. Any other URL doesn't change.
+        """Return the path of a file hosted by Notion, from the root of the data repo.
+
+        Any other URL doesn't change.
 
         If the file isn't there, e.g. because it's too large, return the URL of the page that
         contains it: the URL of the file itself expires after an hour.
@@ -143,7 +147,7 @@ class Links:
         if not is_hosted_by_notion(url):
             return url
         if path := self._mirror.local_file(url):
-            return self.path(path)
+            return f"/{path}"
         return self._page_url or url.partition("?")[0]
 
     def is_missing(self, url: str) -> bool:
@@ -171,6 +175,7 @@ def _place(
     known_folders = {**known_folders, **{item_id: item.path for item_id, item in kept.items()}}
     entries = {entry["id"]: entry for entry in entries}
     taken: dict[str, set[str]] = defaultdict(set)  # Folder → names in it.
+    taken[DATA_DIR].add(posixpath.basename(EMOJIS_TSV).partition(".")[0])
     for item in kept.values():
         folder, _, name = item.path.rpartition("/")
         taken[folder.casefold()].add(name.casefold())
@@ -180,12 +185,12 @@ def _place(
         children[parent if parent in entries or parent in known_folders else None].append(entry)
 
     folders = [
-        (None, PAGES_DIR),
+        (None, DATA_DIR),
         *((id_, path) for id_, path in known_folders.items() if id_ not in entries),
     ]
     while folders or children:
         if not folders:  # A loop: items moved during the reading. The next run gets it right.
-            folders.append((next(iter(children)), PAGES_DIR))
+            folders.append((next(iter(children)), DATA_DIR))
         parent, folder = folders.pop()
         siblings = sorted(children.pop(parent, []), key=_creation)
         titles = [title_of(entry.get("database") or entry["page"]) for entry in siblings]

@@ -11,11 +11,14 @@ from pathlib import Path
 
 import httpx
 
+from notion_mirror.render.links import DATA_DIR
+from notion_mirror.repo.files import FILES_DIR
 from notion_mirror.repo.quarantine import QUARANTINE_DIR
 from notion_mirror.repo.state import STATE_FILE
 
 # Only these are committed. Everything else belongs to the user.
-TOOL_PATHS = ("pages", "files", "emojis.tsv", str(STATE_FILE), str(QUARANTINE_DIR))
+# Never the whole folder of the tool, because `raw/` is in it.
+TOOL_PATHS = (DATA_DIR, str(FILES_DIR), str(STATE_FILE), str(QUARANTINE_DIR))
 GITKEEP = ".gitkeep"
 # The messages of all commits of the tool start with this, except the one of `init`.
 COMMIT_PREFIX = "Notion Mirror"
@@ -69,11 +72,23 @@ def create() -> None:
         _run("init", "--quiet", "--initial-branch=main")
 
 
-def commit_new(message: str, paths: Iterable[str]) -> None:
-    """Commit those of the given files that Git doesn't know yet, and nothing else."""
-    if new := _text(_run("ls-files", "--others", "--", *paths)).splitlines():
-        _run("add", "--force", "--", *new)
-        _run("commit", "--quiet", "-m", message, "--", *new)
+def is_clean(*paths: str) -> bool:
+    """Say if the current folder is a Git repo where these files have no uncommitted changes."""
+    return Path(".git").exists() and not _text(_run("status", "--porcelain", "--", *paths))
+
+
+def committed_text(path: str) -> str | None:
+    """Return the text of a file in the last commit, or None if it isn't there."""
+    result = _run("show", f"HEAD:./{path}", check=False)
+    return None if result.returncode else result.stdout.decode()
+
+
+def commit_new(message: str, paths: Iterable[str], changed: Iterable[str] = ()) -> None:
+    """Commit those of the given files that Git doesn't know yet, and the changed ones."""
+    new = _text(_run("ls-files", "--others", "--", *paths)).splitlines()
+    if files := {*new, *changed}:
+        _run("add", "--force", "--", *files)
+        _run("commit", "--quiet", "-m", message, "--", *files)
 
 
 def push_branch() -> None:

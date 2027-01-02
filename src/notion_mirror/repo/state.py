@@ -4,12 +4,12 @@ import json
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
-from pathlib import Path
 from typing import Any
 
 from notion_mirror.repo.cache import write_atomically
+from notion_mirror.settings import TOOL_DIR
 
-STATE_FILE = Path(".state.json")
+STATE_FILE = TOOL_DIR / "state.json"
 
 # Bump it when the structure of the file changes, and add a migration (see `docs/specs.md`).
 # ⚠️ VERSION: state

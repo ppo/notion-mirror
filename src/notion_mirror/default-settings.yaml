@@ -1,5 +1,5 @@
 # Default settings: every valid key with its default value.
-# To change some, set only those keys in `settings.yaml` in the data repo.
+# To change some, set only those keys in `.notion-mirror/settings.yaml` in the data repo.
 # See `docs/specs.md` for how each setting is used.
 
 api:

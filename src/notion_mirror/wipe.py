@@ -3,10 +3,10 @@
 import shutil
 from pathlib import Path
 
-from notion_mirror.export import EMOJIS_TSV, check_pages, create_folders, unknown_files
-from notion_mirror.render.links import PAGES_DIR
+from notion_mirror.export import check_data, create_folders, unknown_files
+from notion_mirror.render.links import DATA_DIR
 from notion_mirror.repo import git
-from notion_mirror.repo.cache import LOCK_FILE, RAW_DIR, lock
+from notion_mirror.repo.cache import IGNORE_FILE, LOCK_FILE, RAW_DIR, lock
 from notion_mirror.repo.files import FILES_DIR
 from notion_mirror.repo.quarantine import move_to_quarantine
 from notion_mirror.repo.state import STATE_FILE, load_state, tool_version
@@ -18,13 +18,12 @@ def wipe() -> list[str]:
     with lock():
         git.pull()
         state = load_state()
-        check_pages(state)
+        check_data(state)
         unknown = sorted(unknown_files(state or {}))
         move_to_quarantine(unknown)
-        for folder in (Path(PAGES_DIR), FILES_DIR):
-            _empty(folder, keep=git.GITKEEP)
-        _empty(RAW_DIR, keep=LOCK_FILE.name)
-        Path(EMOJIS_TSV).unlink(missing_ok=True)
+        for folder in (Path(DATA_DIR), FILES_DIR):
+            _empty(folder, keep={git.GITKEEP})
+        _empty(RAW_DIR, keep={LOCK_FILE.name, IGNORE_FILE.name})
         # Last: after an interruption, the state still says which files the tool wrote.
         STATE_FILE.unlink(missing_ok=True)
         create_folders()
@@ -34,12 +33,12 @@ def wipe() -> list[str]:
     return unknown
 
 
-def _empty(folder: Path, keep: str) -> None:
-    """Delete everything in a folder, except one file."""
+def _empty(folder: Path, keep: set[str]) -> None:
+    """Delete everything in a folder, except the files with these names."""
     if not folder.exists():
         return
     for path in folder.iterdir():
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
-        elif path.name != keep:
+        elif path.name not in keep:
             path.unlink()

@@ -40,14 +40,14 @@ def links() -> Links:
     naming = Naming(load_settings()["naming"])
     files, large_files = {short_id(91): "a b.{91}.png"}, {short_id(93): 456_000_000}
     mirror = Mirror(entries, naming, files, large_files)
-    return Links(mirror, "pages/Home.md", url(1))
+    return Links(mirror, "data/Home.md", url(1))
 
 
 def test_loop_of_parents():
     """Two pages that moved during the reading can contain each other. None is lost."""
     entries = [page(1, "A", parent=2), page(2, "B", parent=1), page(3, "C", parent=1)]
     mirror = Mirror(entries, Naming(load_settings()["naming"]), {})
-    assert {item.path for item in mirror.items.values()} == {"pages/A", "pages/A/B", "pages/A/C"}
+    assert {item.path for item in mirror.items.values()} == {"data/A", "data/A/B", "data/A/C"}
 
 
 def lines(*text: str) -> str:
@@ -161,17 +161,17 @@ def test_children(links, text, expected):
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        (f'<image source="{FILE}?s=1" />', "![](<../files/a b.{91}.png>)"),
-        (f"![Caption]({FILE}?s=1)", "![Caption](<../files/a b.{91}.png>)"),
+        (f'<image source="{FILE}?s=1" />', "![](</files/a b.{91}.png>)"),
+        (f"![Caption]({FILE}?s=1)", "![Caption](</files/a b.{91}.png>)"),
         (
             f'<image source="{FILE}?s=1&amp;t=2" color="red" />',
-            '<image source="../files/a b.{91}.png" color="red" />',
+            '<image source="/files/a b.{91}.png" color="red" />',
         ),
-        (f'<pdf source="{FILE}?s=1" />', "[a b.png](<../files/a b.{91}.png>)"),
-        (f'<file source="{FILE}?s=1">\nMy file\n</file>', "[My file](<../files/a b.{91}.png>)"),
+        (f'<pdf source="{FILE}?s=1" />', "[a b.png](</files/a b.{91}.png>)"),
+        (f'<file source="{FILE}?s=1">\nMy file\n</file>', "[My file](</files/a b.{91}.png>)"),
         ('<bookmark source="https://a.b" />', "[https://a.b](<https://a.b>)"),
         ("![Caption](https://a.b/c.png)", "![Caption](https://a.b/c.png)"),
-        (f"[{FILE}]({FILE}?s=1)", "[../files/a b.{91}.png](<../files/a b.{91}.png>)"),
+        (f"[{FILE}]({FILE}?s=1)", "[/files/a b.{91}.png](</files/a b.{91}.png>)"),
         ("Not a URL: https://[a", "Not a URL: https://[a"),
         ('<file source="https://[a/b.pdf" />', "[b.pdf](<https://[a/b.pdf>)"),
     ],

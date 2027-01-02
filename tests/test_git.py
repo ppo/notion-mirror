@@ -35,8 +35,8 @@ def remote(tmp_path_factory) -> Path:
     """The data repo has one commit and a remote. Return another clone of it."""
     folder = tmp_path_factory.mktemp("remote")
     run_git("init", "--bare", "--quiet", "--initial-branch=main", str(folder / "origin"))
-    write("settings.yaml", "a: 1\n")
-    write("pages/A.md")
+    write(".notion-mirror/settings.yaml", "a: 1\n")
+    write("data/A.md")
     run_git("add", ".")
     run_git("commit", "-m", "First")
     run_git("remote", "add", "origin", str(folder / "origin"))
@@ -79,30 +79,38 @@ def test_unusual_states():
 
 def test_commit_only_the_files_of_the_tool():
     """Changes of the user stay as they are, staged or not. A `.gitignore` doesn't hide pages."""
-    for path in ("mine.txt", "staged.txt", "pages/.DS_Store", "pages/build/A [1].md"):
+    for path in ("mine.txt", "staged.txt", "data/.DS_Store", "data/build/A [1].md"):
         write(path)
     write(".gitignore", "build/\n")
-    write("pages/.gitkeep", "")
-    write("emojis.tsv")
+    write("data/.gitkeep", "")
+    write("data/_emojis.tsv")
+    write(".notion-mirror/state.json")
+    write(".notion-mirror/raw/1.json")
     run_git("add", "staged.txt")
     assert git.commit("Tool")
-    assert committed() == ["emojis.tsv", "pages/.gitkeep", "pages/build/A [1].md"]
+    assert committed() == [
+        ".notion-mirror/state.json",
+        "data/.gitkeep",
+        "data/_emojis.tsv",
+        "data/build/A [1].md",
+    ]
     assert run_git("status", "--short").splitlines() == [
         "A  staged.txt",
         "?? .gitignore",
+        "?? .notion-mirror/raw/",
+        "?? data/.DS_Store",
         "?? mine.txt",
-        "?? pages/.DS_Store",
     ]
 
 
 def test_commit_deletions_and_nothing():
     """A deleted file disappears. Without changes, there's no commit."""
-    write("pages/A.md")
-    write("pages/B.md")
+    write("data/A.md")
+    write("data/B.md")
     assert git.commit("1")
-    Path("pages/A.md").unlink()
+    Path("data/A.md").unlink()
     assert git.commit("2")
-    assert committed() == ["pages/B.md"]
+    assert committed() == ["data/B.md"]
     assert not git.commit("3")
     assert run_git("log", "--format=%s").splitlines() == ["2", "1"]
     assert run_git("status", "--short") == ""
@@ -111,19 +119,19 @@ def test_commit_deletions_and_nothing():
 def test_new_case(monkeypatch):
     """If only the case of a name changes, Git's file name changes too, like on macOS."""
     run_git("config", "core.ignorecase", "true")
-    write("pages/Ideas.md")
-    write("pages/Ideas/A.md")
+    write("data/Ideas.md")
+    write("data/Ideas/A.md")
     git.commit("1")
-    Path("pages/Ideas.md").rename("pages/ideas.md")
-    Path("pages/Ideas").rename("pages/ideas")
+    Path("data/Ideas.md").rename("data/ideas.md")
+    Path("data/Ideas").rename("data/ideas")
     assert git.commit("2")
-    assert committed() == ["pages/ideas.md", "pages/ideas/A.md"]
+    assert committed() == ["data/ideas.md", "data/ideas/A.md"]
     assert run_git("status", "--short") == ""
 
 
 def test_without_remote():
     """Nothing to pull or push."""
-    write("pages/A.md")
+    write("data/A.md")
     git.pull()
     git.commit("1")
     git.push()
@@ -131,22 +139,22 @@ def test_without_remote():
 
 def test_pull_and_push(remote):
     """The run gets the changes of the user, keeps the local ones, and pushes its commit."""
-    push_from(remote, "settings.yaml", "a: 2\n")
-    write("pages/A.md", "leftover\n")
+    push_from(remote, ".notion-mirror/settings.yaml", "a: 2\n")
+    write("data/A.md", "leftover\n")
     git.pull()
-    assert Path("settings.yaml").read_text() == "a: 2\n"
-    assert Path("pages/A.md").read_text() == "leftover\n"
+    assert Path(".notion-mirror/settings.yaml").read_text() == "a: 2\n"
+    assert Path("data/A.md").read_text() == "leftover\n"
     git.commit("Tool")
     git.push()
     run_git("pull", folder=remote)
-    assert (remote / "pages/A.md").read_text() == "leftover\n"
+    assert (remote / "data/A.md").read_text() == "leftover\n"
 
 
 def test_push_after_a_change_on_the_remote(remote):
     """If the push is refused, the commit goes after the new ones."""
-    write("pages/A.md", "new\n")
+    write("data/A.md", "new\n")
     git.commit("Tool")
-    push_from(remote, "settings.yaml", "a: 2\n")
+    push_from(remote, ".notion-mirror/settings.yaml", "a: 2\n")
     git.push()
     assert run_git("log", "origin/main", "--format=%s").splitlines() == ["Tool", "Other", "First"]
 
@@ -158,7 +166,7 @@ def test_push_what_an_interrupted_run_left(remote):
     run_git("commit", "-m", "Mine")
     git.push()
     assert run_git("log", "origin/main", "--format=%s") == "First"
-    write("pages/A.md", "new\n")
+    write("data/A.md", "new\n")
     git.commit("Tool")
     git.push()
     assert run_git("log", "origin/main", "--format=%s").splitlines() == ["Tool", "Mine", "First"]
@@ -166,7 +174,7 @@ def test_push_what_an_interrupted_run_left(remote):
 
 def test_no_network_yet(remote, monkeypatch):
     """After waking up, a computer needs some time to find the remote."""
-    push_from(remote, "settings.yaml", "a: 2\n")
+    push_from(remote, ".notion-mirror/settings.yaml", "a: 2\n")
     origin = run_git("remote", "get-url", "origin")
     run_git("remote", "set-url", "origin", "/nowhere")
     # Another error that needs no network, neither here nor on GitHub.
@@ -182,7 +190,7 @@ def test_no_network_yet(remote, monkeypatch):
     monkeypatch.setattr(git.time, "sleep", wait)
     git.pull()
     assert pauses == [git.OFFLINE_PAUSE] * 2
-    assert Path("settings.yaml").read_text() == "a: 2\n"
+    assert Path(".notion-mirror/settings.yaml").read_text() == "a: 2\n"
     run_git("remote", "set-url", "origin", "/nowhere")
     monkeypatch.setattr(git, "MAX_OFFLINE_SECONDS", -1)
     with pytest.raises(GitError, match="not appear"):
@@ -192,13 +200,13 @@ def test_no_network_yet(remote, monkeypatch):
 def test_commits_behind_and_last_change(remote):
     """Only the commits of the remote count as behind, and only those of the tool as change."""
     assert git.last_change() is None
-    write("pages/A.md", "new\n")
+    write("data/A.md", "new\n")
     git.commit(f"{git.COMMIT_PREFIX} 1.0: 1 updated")
     changed = git.last_change()
     assert changed is not None
     assert git.commits_behind() == 0
-    push_from(remote, "settings.yaml", "a: 2\n")
-    push_from(remote, "settings.yaml", "a: 3\n")
+    push_from(remote, ".notion-mirror/settings.yaml", "a: 2\n")
+    push_from(remote, ".notion-mirror/settings.yaml", "a: 3\n")
     assert git.commits_behind() == 2
     assert git.last_change() == changed
 
@@ -207,10 +215,10 @@ def test_last_change_with_former_name(remote, monkeypatch):
     """Older commits of the tool have another capitalization. Those of the user don't count."""
     time = "2026-12-26T12:00:00+01:00"
     monkeypatch.setenv("GIT_COMMITTER_DATE", time)
-    write("pages/A.md", "new\n")
+    write("data/A.md", "new\n")
     git.commit("Notion mirror 0.1.0: 1 updated")
     monkeypatch.delenv("GIT_COMMITTER_DATE")
-    write("settings.yaml", "a: 2\n")
+    write(".notion-mirror/settings.yaml", "a: 2\n")
     run_git("commit", "-a", "-m", "My Notion mirror settings")
     assert git.last_change() == datetime.fromisoformat(time)
 
@@ -247,18 +255,18 @@ def test_no_public_remote():
 
 def test_conflict_between_commits(remote):
     """The rebase is undone, and the message comes from Git."""
-    write("pages/A.md", "here\n")
+    write("data/A.md", "here\n")
     git.commit("Tool")
-    push_from(remote, "pages/A.md", "there\n")
+    push_from(remote, "data/A.md", "there\n")
     with pytest.raises(GitError, match="CONFLICT|could not apply"):
         git.pull()
     git.check()
-    assert Path("pages/A.md").read_text() == "here\n"
+    assert Path("data/A.md").read_text() == "here\n"
 
 
 def test_conflict_with_local_changes(remote):
     """Git only warns in this case, but the run must stop."""
-    write("pages/A.md", "here\n")
-    push_from(remote, "pages/A.md", "there\n")
-    with pytest.raises(GitError, match="pages/A.md"):
+    write("data/A.md", "here\n")
+    push_from(remote, "data/A.md", "there\n")
+    with pytest.raises(GitError, match="data/A.md"):
         git.pull()

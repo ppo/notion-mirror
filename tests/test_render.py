@@ -1,4 +1,4 @@
-"""Rendering of a whole mirror, from `.raw/` to the files."""
+"""Rendering of a whole mirror, from `.notion-mirror/raw/` to the files."""
 
 import json
 from pathlib import Path
@@ -18,12 +18,12 @@ HOSTED = "https://prod-files-secure.s3.us-west-2.amazonaws.com"
 def token():
     """Create a `.env` with a token, and settings without speed limit."""
     Path(".env").write_text("NOTION_TOKEN=secret\n")
-    Path("settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
+    Path(".notion-mirror/settings.yaml").write_text("api:\n  requests_per_second: 100000\n")
 
 
 def output() -> dict[str, str]:
-    """Return the text of all files that the tool wrote, by path."""
-    paths = Path("pages").rglob("[!.]*")
+    """Return the text of all files in `data/`, by path."""
+    paths = Path("data").rglob("[!.]*")
     files = sorted(str(path) for path in paths if path.is_file())
     return {path: Path(path).read_text("utf-8") for path in files}
 
@@ -40,8 +40,7 @@ def test_kitchen_sink(request):
         Path("files", path).touch()
 
     assert run(["--render-only"]) == 0
-    files = output() | {"emojis.tsv": Path("emojis.tsv").read_text("utf-8")}
-    text = "\n".join(f"═══ {path} ═══\n{content}" for path, content in files.items())
+    text = "\n".join(f"═══ {path} ═══\n{content}" for path, content in output().items())
     expected = GOLDEN / "kitchen-sink.txt"
     if request.config.getoption("--update-golden"):
         expected.write_text(text, "utf-8")
@@ -58,18 +57,19 @@ def test_run_writes_the_files(notion):
     assert run([]) == 0
     files = output()
     assert list(files) == [
-        "pages/Page 1.md",
-        "pages/Page 1/Database 5.tsv",
-        "pages/Page 1/Database 5.yaml",
-        "pages/Page 1/Database 5/Row.md",
+        "data/Page 1.md",
+        "data/Page 1/Database 5.tsv",
+        "data/Page 1/Database 5.yaml",
+        "data/Page 1/Database 5/Row.md",
+        "data/_emojis.tsv",
     ]
-    assert "[Database 5](<Page 1/Database 5.tsv>)" in files["pages/Page 1.md"]
-    assert files["pages/Page 1/Database 5.tsv"].splitlines() == [
+    assert "[Database 5](<Page 1/Database 5.tsv>)" in files["data/Page 1.md"]
+    assert files["data/Page 1/Database 5.tsv"].splitlines() == [
         "Name\tDone\t_file\t_id\t_created\t_updated",
         f"Row\ttrue\tDatabase 5/Row.md\t{short_id(3)}\t2026-12-24T09:00:00Z\t2026-12-24T10:00:00Z",
     ]
-    assert "\nName: Row\nDone: true\n" in files["pages/Page 1/Database 5/Row.md"]
-    assert Path("emojis.tsv").read_text() == "name\tfile\tid\n"
+    assert "\nName: Row\nDone: true\n" in files["data/Page 1/Database 5/Row.md"]
+    assert files["data/_emojis.tsv"] == "name\tfile\tid\n"
 
 
 def test_old_files_disappear(notion):
@@ -77,14 +77,14 @@ def test_old_files_disappear(notion):
     notion.page(1, WORKSPACE, f'<page url="{url(2)}">Two</page>', search=True)
     notion.page(2, in_page(1))
     run([])
-    assert list(output()) == ["pages/Page 1.md", "pages/Page 1/Page 2.md"]
+    assert list(output()) == ["data/Page 1.md", "data/Page 1/Page 2.md", "data/_emojis.tsv"]
     title = {"title": {"id": "title", "type": "title", "title": rich_text("page 1")}}
     notion.page(1, WORKSPACE, properties=title)
     del notion.objects[f"/pages/{short_id(2)}"]
     notion.in_search.clear()
     notion.in_search.append(notion.objects[f"/pages/{short_id(1)}"])
     run([])
-    assert list(output()) == ["pages/page 1.md"]
+    assert list(output()) == ["data/_emojis.tsv", "data/page 1.md"]
 
 
 def test_render_only(notion, capsys):
@@ -92,7 +92,7 @@ def test_render_only(notion, capsys):
     notion.page(1, WORKSPACE, "<b>Text</b>", search=True)
     run([])
     expected = output()
-    Path("pages/Page 1.md").unlink()
+    Path("data/Page 1.md").unlink()
     Path(".env").unlink()
     notion.requests.clear()
     assert run(["--render-only"]) == 0
@@ -102,14 +102,14 @@ def test_render_only(notion, capsys):
 
 
 def test_render_only_without_content(capsys):
-    """Without anything in `.raw/`, nothing changes."""
+    """Without anything in `.notion-mirror/raw/`, nothing changes."""
     assert run(["--render-only"]) == 1
     assert "nothing to render" in capsys.readouterr().err
 
 
 def test_large_file(notion, http):
     """The size stays known without network. In a table, the link leads to the row."""
-    Path("settings.yaml").write_text("files:\n  max_size_mb: 1\n")
+    Path(".notion-mirror/settings.yaml").write_text("files:\n  max_size_mb: 1\n")
     source = f"{HOSTED}/{make_id(9)}/a.mp4"
     http.get(url__startswith=HOSTED).mock(return_value=httpx.Response(200, content=b"x" * 2**21))
     file = {"type": "file", "file": {"url": f"{source}?X-Amz=1"}}
@@ -123,8 +123,8 @@ def test_large_file(notion, http):
     for arguments in ([], ["--render-only"]):
         assert run(arguments) == 0
         files = output()
-        assert f"[a.mp4 (2 MB)](<{url(3)}>)" in files["pages/Page 1/Database 5/Row.md"]
-        assert f'\t["{url(3)}"]\t' in files["pages/Page 1/Database 5.tsv"]
+        assert f"[a.mp4 (2 MB)](<{url(3)}>)" in files["data/Page 1/Database 5/Row.md"]
+        assert f'\t["{url(3)}"]\t' in files["data/Page 1/Database 5.tsv"]
 
 
 def test_missing_file(notion, http):
@@ -133,4 +133,17 @@ def test_missing_file(notion, http):
     http.get(url__startswith=HOSTED).mock(return_value=httpx.Response(403))
     notion.page(1, WORKSPACE, f'<image source="{source}?X-Amz=1" />', search=True)
     assert run([]) == 1
-    assert f"[a.png](<{url(1)}>)" in output()["pages/Page 1.md"]
+    assert f"[a.png](<{url(1)}>)" in output()["data/Page 1.md"]
+
+
+def test_reserved_name(notion):
+    """The name of the custom emojis' file isn't free. In another folder, it is."""
+    title = {
+        "properties": {"Name": {"id": "title", "type": "title", "title": rich_text("_Emojis")}}
+    }
+    notion.page(1, WORKSPACE, f'<page url="{url(2)}">_Emojis</page>', search=True, **title)
+    notion.page(2, in_page(1), **title)
+    expected = ["data/_Emojis.{1}.md", "data/_Emojis.{1}/_Emojis.md", "data/_emojis.tsv"]
+    for _ in range(2):
+        assert run([]) == 0
+        assert list(output()) == expected

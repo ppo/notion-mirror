@@ -177,8 +177,8 @@ def _confirm_wipe() -> bool:
     if github.is_runner():
         place = f"{github.repo_name() or 'this data repo'} on GitHub"
     print(
-        f"This deletes the whole mirror in {place}. Your settings, `quarantine/` and the history"
-        " of Git stay. The next run exports everything again."
+        f"This deletes the whole mirror in {place}. Your settings, `{QUARANTINE_DIR}/` and the"
+        " history of Git stay. The next run exports everything again."
     )
     return confirm("Delete the mirror?")
 
